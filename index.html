@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype Pemesanan Menu Resto via QR Code</title>
+<meta name="description" content="Prototype pemesanan menu restoran melalui QR Code: Pelanggan, Dapur, Kasir, Admin, dan Design System.">
+<meta property="og:title" content="Prototype Pemesanan Menu Resto via QR Code">
+<meta property="og:description" content="Prototype pemesanan menu restoran melalui QR Code: Pelanggan, Dapur, Kasir, Admin, dan Design System.">
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: system-ui, -apple-system, 'Plus Jakarta Sans', sans-serif;
+    background: #171923;
+    color: #F4F5F8;
+  }
+  .bar {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    background: #171923;
+    border-bottom: 1px solid #383C50;
+    overflow-x: auto;
+    box-sizing: border-box;
+  }
+  .bar button {
+    flex: none;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid #383C50;
+    background: #222535;
+    color: #F4F5F8;
+    font: 600 13px/1 system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .bar button.active {
+    background: #08B0C7;
+    border-color: #08B0C7;
+    color: #171923;
+  }
+  .bar button:focus-visible {
+    outline: 2px solid #08B0C7;
+    outline-offset: 2px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .bar a {
+    flex: none;
+    color: #B4B9C9;
+    font-size: 12px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .bar a:hover {
+    color: #08B0C7;
+  }
+  iframe {
+    width: 100%;
+    height: calc(100% - 44px);
+    border: 0;
+    display: block;
+    background: #F5F7F9;
+  }
+</style>
+</head>
+<body>
+<nav class="bar" aria-label="Pilih halaman prototype">
+  <button type="button" data-page="Main.dc.html">Pelanggan</button>
+  <button type="button" data-page="Dapur.dc.html">Dapur</button>
+  <button type="button" data-page="Kasir.dc.html">Kasir</button>
+  <button type="button" data-page="Admin.dc.html">Admin</button>
+  <button type="button" data-page="DesignSystem.dc.html">Design system</button>
+  <span class="spacer"></span>
+  <a id="raw-link" href="./Main.dc.html">Halaman penuh</a>
+</nav>
+<iframe id="view" title="Prototype pemesanan menu resto via QR Code" src="./Main.dc.html"></iframe>
+<script>
+  const ALLOWED = ['Main.dc.html', 'Dapur.dc.html', 'Kasir.dc.html', 'Admin.dc.html', 'DesignSystem.dc.html'];
+  const frame = document.getElementById('view');
+  const rawLink = document.getElementById('raw-link');
+  const buttons = Array.from(document.querySelectorAll('.bar button[data-page]'));
+
+  function selectPage(page) {
+    const target = ALLOWED.includes(page) ? page : 'Main.dc.html';
+    frame.src = './' + target;
+    rawLink.href = './' + target;
+    buttons.forEach((btn) => {
+      const isActive = btn.dataset.page === target;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
+    if (location.hash.slice(1) !== target) {
+      history.replaceState(null, '', '#' + target);
+    }
+  }
+
+  buttons.forEach((btn) => {
+    btn.addEventListener('click', () => selectPage(btn.dataset.page));
+  });
+
+  window.addEventListener('hashchange', () => {
+    selectPage(location.hash.slice(1));
+  });
+
+  selectPage(location.hash.slice(1) || 'Main.dc.html');
+</script>
+</body>
+</html>

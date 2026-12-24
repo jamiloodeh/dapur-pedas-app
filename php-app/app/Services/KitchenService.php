@@ -1,0 +1,321 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\User;
+use App\Repositories\Contracts\NotificationRepositoryInterface;
+use App\Repositories\Contracts\OrderRepositoryInterface;
+use App\Repositories\Contracts\TableRepositoryInterface;
+
+final class KitchenService
+{
+    /** @var array<int, string> */
+    public const ACTIVE_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap'];
+
+    /** @var array<int, string> */
+    public const ALL_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai'];
+
+    /** @var array<string, string> */
+    public const STATUS_FLOW = [
+        'Menunggu' => 'Diterima',
+        'Diterima' => 'Diproses',
+        'Diproses' => 'Siap',
+        'Siap' => 'Selesai',
+    ];
+
+    private const MAX_NOTE_LENGTH = 250;
+
+    public function __construct(
+        private readonly OrderRepositoryInterface $orders,
+        private readonly TableRepositoryInterface $tables,
+        private readonly NotificationRepositoryInterface $notifications,
+    ) {
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function getQueue(?string $statusFilter = null): array
+    {
+        $cleanFilter = $statusFilter !== null ? trim($statusFilter) : '';
+        if ($cleanFilter !== '' && !in_array($cleanFilter, self::ACTIVE_STATUSES, true)) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'error' => 'Filter status antrean tidak valid.',
+            ];
+        }
+
+        $activeOrders = $this->orders->listByStatuses(self::ACTIVE_STATUSES, 150, 'asc');
+        $counts = [
+            'total_active' => count($activeOrders),
+            'menunggu' => 0,
+            'diterima' => 0,
+            'diproses' => 0,
+            'siap' => 0,
+        ];
+
+        foreach ($activeOrders as $order) {
+            $key = strtolower((string) ($order['status'] ?? ''));
+            if (array_key_exists($key, $counts)) {
+                $counts[$key]++;
+            }
+        }
+
+        $selected = $cleanFilter === ''
+            ? $activeOrders
+            : array_values(array_filter(
+                $activeOrders,
+                static fn (array $o): bool => (string) ($o['status'] ?? '') === $cleanFilter,
+            ));
+
+        $tableMap = $this->buildTableMap();
+        $hydrated = array_map(
+            fn (array $order): array => $this->hydrateOrder($order, $tableMap, false),
+            $selected,
+        );
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => [
+                'summary' => $counts,
+                'orders' => $hydrated,
+            ],
+        ];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>} */
+    public function getHistory(int $limit = 50): array
+    {
+        $safeLimit = max(1, min(100, $limit));
+        $finished = $this->orders->listByStatuses(['Selesai'], $safeLimit, 'desc');
+        $tableMap = $this->buildTableMap();
+
+        $hydrated = array_map(
+            fn (array $order): array => $this->hydrateOrder($order, $tableMap, true),
+            $finished,
+        );
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => $hydrated,
+        ];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function getOrderDetail(int $orderId): array
+    {
+        if ($orderId <= 0) {
+            return ['ok' => false, 'status' => 400, 'error' => 'ID pesanan tidak valid.'];
+        }
+
+        $order = $this->orders->findById($orderId);
+        if ($order === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Pesanan tidak ditemukan.'];
+        }
+
+        $tableMap = $this->buildTableMap();
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => $this->hydrateOrder($order, $tableMap, true),
+        ];
+    }
+
+    /**
+     * Memperbarui status pesanan secara berurutan:
+     * Menunggu -> Diterima -> Diproses -> Siap -> Selesai.
+     *
+     * @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function advanceOrderStatus(
+        int $orderId,
+        string $targetStatus,
+        int $actorUserId,
+        string $actorRole,
+        string $note = '',
+    ): array {
+        if ($orderId <= 0) {
+            return ['ok' => false, 'status' => 400, 'error' => 'ID pesanan tidak valid.'];
+        }
+
+        $cleanTarget = trim($targetStatus);
+        if (!in_array($cleanTarget, self::ALL_STATUSES, true)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Status pesanan tujuan tidak valid.'];
+        }
+
+        $cleanNote = trim((string) preg_replace('/[\r\n\t]+/', ' ', $note));
+        if (mb_strlen($cleanNote, 'UTF-8') > self::MAX_NOTE_LENGTH) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Catatan maksimal 250 karakter.'];
+        }
+
+        $order = $this->orders->findById($orderId);
+        if ($order === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Pesanan tidak ditemukan.'];
+        }
+
+        $currentStatus = (string) ($order['status'] ?? '');
+        $expectedNext = self::STATUS_FLOW[$currentStatus] ?? null;
+
+        if ($expectedNext === null) {
+            return [
+                'ok' => false,
+                'status' => 409,
+                'error' => 'Pesanan sudah berstatus Selesai dan tidak dapat diubah lagi.',
+            ];
+        }
+
+        if ($cleanTarget !== $expectedNext) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'error' => 'Transisi status harus berurutan dari ' . $currentStatus . ' ke ' . $expectedNext . '.',
+            ];
+        }
+
+        $updated = $this->orders->updateStatusIfCurrent($orderId, $currentStatus, $cleanTarget);
+        if ($updated === null) {
+            return [
+                'ok' => false,
+                'status' => 409,
+                'error' => 'Status pesanan sudah diubah pengguna lain. Muat ulang antrean lalu coba lagi.',
+            ];
+        }
+
+        $tableMap = $this->buildTableMap();
+        $tableId = (int) ($updated['table_id'] ?? 0);
+        $tableCode = (string) ($tableMap[$tableId]['table_code'] ?? '-');
+        $orderNo = (string) ($updated['order_no'] ?? '');
+
+        $logNote = $cleanNote !== ''
+            ? '[' . $actorRole . '] ' . $cleanNote
+            : 'Status diperbarui oleh ' . $actorRole . ' dari ' . $currentStatus . ' ke ' . $cleanTarget;
+
+        $this->orders->createStatusLog([
+            'order_id' => $orderId,
+            'from_status' => $currentStatus,
+            'to_status' => $cleanTarget,
+            'changed_by_user_id' => $actorUserId > 0 ? $actorUserId : null,
+            'note' => mb_substr($logNote, 0, self::MAX_NOTE_LENGTH, 'UTF-8'),
+        ]);
+
+        // Notifikasi untuk pelanggan pada meja terkait.
+        $this->notifications->createOnce([
+            'target_role' => null,
+            'table_id' => $tableId > 0 ? $tableId : null,
+            'order_id' => $orderId,
+            'category' => 'Status pesanan',
+            'message' => 'Pesanan ' . $orderNo . ' sekarang: ' . $cleanTarget,
+            'event_key' => 'order:' . $orderId . ':status:' . $cleanTarget . ':table:' . $tableId,
+        ]);
+
+        // Notifikasi untuk Kasir saat pesanan Siap atau Selesai.
+        if (in_array($cleanTarget, ['Siap', 'Selesai'], true)) {
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_KASIR,
+                'table_id' => $tableId > 0 ? $tableId : null,
+                'order_id' => $orderId,
+                'category' => 'Status pesanan',
+                'message' => 'Pesanan ' . $orderNo . ' (meja ' . $tableCode . ') berstatus ' . $cleanTarget,
+                'event_key' => 'order:' . $orderId . ':status:' . $cleanTarget . ':role:Kasir',
+            ]);
+        }
+
+        // Notifikasi untuk Admin saat pesanan Selesai diproses dapur.
+        if ($cleanTarget === 'Selesai') {
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_ADMIN,
+                'table_id' => $tableId > 0 ? $tableId : null,
+                'order_id' => $orderId,
+                'category' => 'Status pesanan',
+                'message' => 'Pesanan ' . $orderNo . ' (meja ' . $tableCode . ') selesai disajikan.',
+                'event_key' => 'order:' . $orderId . ':status:Selesai:role:Admin',
+            ]);
+        }
+
+        // Beri tahu antrean Dapur jika perubahan dilakukan oleh Admin.
+        if ($actorRole === User::ROLE_ADMIN) {
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_DAPUR,
+                'table_id' => $tableId > 0 ? $tableId : null,
+                'order_id' => $orderId,
+                'category' => 'Pembaruan admin',
+                'message' => 'Admin memperbarui ' . $orderNo . ' (meja ' . $tableCode . ') ke ' . $cleanTarget,
+                'event_key' => 'order:' . $orderId . ':status:' . $cleanTarget . ':admin-update:Dapur',
+            ]);
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => $this->hydrateOrder($updated, $tableMap, true),
+        ];
+    }
+
+    /** @return array{ok: bool, status: int, data: array<int, array<string, mixed>>} */
+    public function listNotifications(int $limit = 50): array
+    {
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => $this->notifications->listByRole(User::ROLE_DAPUR, $limit),
+        ];
+    }
+
+    /** @return array{ok: bool, status: int, error?: string} */
+    public function markNotificationRead(int $id): array
+    {
+        if ($id <= 0) {
+            return ['ok' => false, 'status' => 400, 'error' => 'ID notifikasi tidak valid.'];
+        }
+
+        $updated = $this->notifications->markReadForRole($id, User::ROLE_DAPUR);
+        if (!$updated) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Notifikasi tidak ditemukan.'];
+        }
+
+        return ['ok' => true, 'status' => 200];
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function buildTableMap(): array
+    {
+        $map = [];
+        foreach ($this->tables->listTables(false) as $table) {
+            $map[(int) $table['id']] = $table;
+        }
+        return $map;
+    }
+
+    /**
+     * @param array<string, mixed> $order
+     * @param array<int, array<string, mixed>> $tableMap
+     * @return array<string, mixed>
+     */
+    private function hydrateOrder(array $order, array $tableMap, bool $includeLogs): array
+    {
+        $orderId = (int) ($order['id'] ?? 0);
+        $tableId = (int) ($order['table_id'] ?? 0);
+        $table = $tableMap[$tableId] ?? null;
+
+        $items = $this->orders->listOrderItems($orderId);
+        foreach ($items as &$item) {
+            $item['addons'] = $this->orders->listOrderItemAddons((int) $item['id']);
+        }
+        unset($item);
+
+        $status = (string) ($order['status'] ?? '');
+        $order['table_code'] = $table !== null ? (string) ($table['table_code'] ?? '') : '';
+        $order['table_label'] = $table !== null ? (string) ($table['label'] ?? '') : '';
+        $order['next_status'] = self::STATUS_FLOW[$status] ?? null;
+        $order['items'] = $items;
+
+        if ($includeLogs) {
+            $order['logs'] = $this->orders->listStatusLogs($orderId);
+        }
+
+        return $order;
+    }
+}

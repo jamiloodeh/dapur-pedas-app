@@ -1,0 +1,452 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Pengujian UNIT/LOGIKA IN-MEMORY (BUKAN pengujian end-to-end Supabase).
+ * Memverifikasi logika alur:
+ *   OrderService -> KitchenService -> CashierService -> ReportService
+ *   + deduplikasi notifikasi berbasis event_key unik.
+ *
+ * Jalankan pada mesin lokal yang memiliki PHP 8.x:
+ *   php tests/flow_unit_test.php
+ */
+
+require_once dirname(__DIR__) . '/app/bootstrap.php';
+
+use App\Models\User;
+use App\Repositories\Contracts\CatalogRepositoryInterface;
+use App\Repositories\Contracts\NotificationRepositoryInterface;
+use App\Repositories\Contracts\OrderRepositoryInterface;
+use App\Repositories\Contracts\PaymentRepositoryInterface;
+use App\Repositories\Contracts\SettingsRepositoryInterface;
+use App\Repositories\Contracts\TableRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
+use App\Services\CashierService;
+use App\Services\KitchenService;
+use App\Services\OrderService;
+use App\Services\ReportService;
+
+final class TestCatalogRepo implements CatalogRepositoryInterface
+{
+    public function listCategories(bool $onlyActive = false): array
+    {
+        return [['id' => 1, 'name' => 'Mi', 'is_active' => true, 'sort_order' => 1], ['id' => 2, 'name' => 'Minuman', 'is_active' => true, 'sort_order' => 2]];
+    }
+    public function findCategoryById(int $id): ?array { return null; }
+    public function createCategory(array $data): array { return []; }
+    public function updateCategory(int $id, array $data): array { return []; }
+    public function deleteCategory(int $id): void {}
+    public function isCategoryUsedByMenu(int $categoryId): bool
+    {
+        foreach ($this->listMenus(false) as $m) {
+            if ($m['category_id'] === $categoryId) return true;
+        }
+        return false;
+    }
+    public function listMenus(bool $onlyActive = false): array
+    {
+        $all = [
+            ['id' => 1, 'category_id' => 1, 'name' => 'Mi Pedas Original', 'description' => 'Mi kenyal', 'price_int' => 14000, 'image_path' => null, 'is_active' => true],
+            ['id' => 2, 'category_id' => 2, 'name' => 'Es Teh', 'description' => 'Teh dingin', 'price_int' => 5000, 'image_path' => null, 'is_active' => false],
+        ];
+        return $onlyActive ? array_values(array_filter($all, static fn (array $m): bool => $m['is_active'])) : $all;
+    }
+    public function findMenuById(int $id): ?array { return null; }
+    public function createMenu(array $data): array { return []; }
+    public function updateMenu(int $id, array $data): array { return []; }
+    public function deleteMenu(int $id): void {}
+    public function listSpiceLevels(bool $onlyActive = false): array
+    {
+        return [['id' => 1, 'name' => 'Sedang', 'extra_price_int' => 0, 'is_active' => true], ['id' => 2, 'name' => 'Ekstra pedas', 'extra_price_int' => 2000, 'is_active' => true]];
+    }
+    public function findSpiceLevelById(int $id): ?array
+    {
+        foreach ($this->listSpiceLevels(false) as $s) {
+            if ($s['id'] === $id) return $s;
+        }
+        return null;
+    }
+    public function createSpiceLevel(array $data): array { return []; }
+    public function updateSpiceLevel(int $id, array $data): array { return []; }
+    public function listAddons(bool $onlyActive = false): array
+    {
+        return [['id' => 1, 'name' => 'Telur', 'price_int' => 5000, 'is_active' => true]];
+    }
+    public function findAddonById(int $id): ?array
+    {
+        foreach ($this->listAddons(false) as $a) {
+            if ($a['id'] === $id) return $a;
+        }
+        return null;
+    }
+    public function createAddon(array $data): array { return []; }
+    public function updateAddon(int $id, array $data): array { return []; }
+    public function deleteAddon(int $id): void {}
+}
+
+final class TestTableRepo implements TableRepositoryInterface
+{
+    /** @var array<int, array<string, mixed>> */
+    public array $tables = [
+        1 => ['id' => 1, 'table_code' => 'M03', 'label' => 'Meja 03', 'qr_token' => 'tok-m03-valid', 'status' => 'Tersedia', 'is_active' => true],
+    ];
+    public function listTables(bool $onlyActive = false): array { return array_values($this->tables); }
+    public function findById(int $id): ?array { return $this->tables[$id] ?? null; }
+    public function findByCode(string $tableCode): ?array { return null; }
+    public function findByQrToken(string $qrToken): ?array
+    {
+        foreach ($this->tables as $t) {
+            if ($t['qr_token'] === $qrToken) return $t;
+        }
+        return null;
+    }
+    public function create(array $data): array { return []; }
+    public function update(int $id, array $data): array
+    {
+        $this->tables[$id] = array_merge($this->tables[$id], $data);
+        return $this->tables[$id];
+    }
+    public function hasUnpaidOrders(int $tableId): bool { return false; }
+    public function closeActiveSessions(int $tableId): void {}
+}
+
+final class TestOrderRepo implements OrderRepositoryInterface
+{
+    /** @var array<int, array<string, mixed>> */
+    public array $sessions = [];
+    /** @var array<int, array<string, mixed>> */
+    public array $orders = [];
+    /** @var array<int, array<string, mixed>> */
+    public array $items = [];
+    /** @var array<int, array<string, mixed>> */
+    public array $addons = [];
+    /** @var array<int, array<string, mixed>> */
+    public array $logs = [];
+    private int $seq = 1;
+
+    public function findActiveSessionByTableId(int $tableId): ?array
+    {
+        foreach ($this->sessions as $s) {
+            if ($s['table_id'] === $tableId && $s['status'] === 'Aktif') return $s;
+        }
+        return null;
+    }
+    public function createTableSession(int $tableId): array
+    {
+        $id = $this->seq++;
+        $row = ['id' => $id, 'table_id' => $tableId, 'status' => 'Aktif', 'opened_at' => gmdate('c'), 'closed_at' => null];
+        $this->sessions[$id] = $row;
+        return $row;
+    }
+    public function createOrder(array $orderData): array
+    {
+        $id = $this->seq++;
+        $row = array_merge($orderData, ['id' => $id, 'created_at' => gmdate('c'), 'updated_at' => gmdate('c')]);
+        $this->orders[$id] = $row;
+        return $row;
+    }
+    public function createOrderItem(array $itemData): array
+    {
+        $id = $this->seq++;
+        $row = array_merge($itemData, ['id' => $id]);
+        $this->items[$id] = $row;
+        return $row;
+    }
+    public function createOrderItemAddon(array $addonData): array
+    {
+        $id = $this->seq++;
+        $row = array_merge($addonData, ['id' => $id]);
+        $this->addons[$id] = $row;
+        return $row;
+    }
+    public function createStatusLog(array $logData): array
+    {
+        $id = $this->seq++;
+        $row = array_merge($logData, ['id' => $id, 'created_at' => gmdate('c')]);
+        $this->logs[$id] = $row;
+        return $row;
+    }
+    public function findById(int $orderId): ?array { return $this->orders[$orderId] ?? null; }
+    public function listByStatuses(array $statuses, int $limit = 100, string $sortOrder = 'asc'): array
+    {
+        return array_values(array_filter($this->orders, static fn (array $o): bool => in_array($o['status'], $statuses, true)));
+    }
+    public function listAllByStatuses(array $statuses): array
+    {
+        return $this->listByStatuses($statuses, PHP_INT_MAX, 'asc');
+    }
+    public function listByIds(array $orderIds): array
+    {
+        $out = [];
+        foreach (array_unique($orderIds) as $id) {
+            if (isset($this->orders[$id])) $out[] = $this->orders[$id];
+        }
+        return $out;
+    }
+    public function updateStatusIfCurrent(int $orderId, string $expectedCurrentStatus, string $nextStatus): ?array
+    {
+        if (!isset($this->orders[$orderId]) || $this->orders[$orderId]['status'] !== $expectedCurrentStatus) return null;
+        $this->orders[$orderId]['status'] = $nextStatus;
+        $this->orders[$orderId]['updated_at'] = gmdate('c');
+        return $this->orders[$orderId];
+    }
+    public function listByPaymentStatus(string $paymentStatus, int $limit = 100, string $sortOrder = 'desc'): array
+    {
+        return array_values(array_filter($this->orders, static fn (array $o): bool => $o['payment_status'] === $paymentStatus));
+    }
+    public function listAllByPaymentStatus(string $paymentStatus): array
+    {
+        return $this->listByPaymentStatus($paymentStatus, PHP_INT_MAX, 'asc');
+    }
+    public function markOrderPaidIfUnpaid(int $orderId): ?array
+    {
+        if (!isset($this->orders[$orderId]) || $this->orders[$orderId]['payment_status'] !== 'Belum') return null;
+        $this->orders[$orderId]['payment_status'] = 'Lunas';
+        return $this->orders[$orderId];
+    }
+    public function listOrdersByTableSession(int $tableId, int $sessionId): array
+    {
+        return array_values(array_filter($this->orders, static fn (array $o): bool => $o['table_id'] === $tableId && $o['session_id'] === $sessionId));
+    }
+    public function listOrderItems(int $orderId): array
+    {
+        return array_values(array_filter($this->items, static fn (array $i): bool => $i['order_id'] === $orderId));
+    }
+    public function listOrderItemAddons(int $orderItemId): array
+    {
+        return array_values(array_filter($this->addons, static fn (array $a): bool => $a['order_item_id'] === $orderItemId));
+    }
+    public function listStatusLogs(int $orderId): array
+    {
+        return array_values(array_filter($this->logs, static fn (array $l): bool => $l['order_id'] === $orderId));
+    }
+}
+
+final class TestPaymentRepo implements PaymentRepositoryInterface
+{
+    /** @var array<int, array<string, mixed>> */
+    public array $payments = [];
+    private int $seq = 1;
+    public function findByOrderId(int $orderId): ?array
+    {
+        foreach ($this->payments as $p) {
+            if ($p['order_id'] === $orderId) return $p;
+        }
+        return null;
+    }
+    public function findById(int $paymentId): ?array { return $this->payments[$paymentId] ?? null; }
+    public function create(array $paymentData): ?array
+    {
+        if ($this->findByOrderId((int) $paymentData['order_id']) !== null) return null;
+        $id = $this->seq++;
+        $row = array_merge($paymentData, ['id' => $id]);
+        $this->payments[$id] = $row;
+        return $row;
+    }
+    public function listPayments(int $limit = 100): array { return array_reverse(array_values($this->payments)); }
+    public function listPaymentsInRange(string $startIsoUtc, string $endIsoUtc): array
+    {
+        $startTs = strtotime($startIsoUtc);
+        $endTs = strtotime($endIsoUtc);
+        return array_values(array_filter($this->payments, static function (array $p) use ($startTs, $endTs): bool {
+            $ts = strtotime((string) ($p['confirmed_at'] ?? ''));
+            return $ts !== false && $ts >= $startTs && $ts <= $endTs;
+        }));
+    }
+}
+
+final class TestNotificationRepo implements NotificationRepositoryInterface
+{
+    /** @var array<int, array<string, mixed>> */
+    public array $rows = [];
+    /** @var array<string, bool> */
+    private array $eventKeys = [];
+    private int $seq = 1;
+
+    public function create(array $data): array
+    {
+        $id = $this->seq++;
+        $row = array_merge($data, ['id' => $id, 'is_read' => false, 'created_at' => gmdate('c')]);
+        $this->rows[$id] = $row;
+        return $row;
+    }
+    public function createOnce(array $data): ?array
+    {
+        $key = (string) ($data['event_key'] ?? '');
+        if ($key === '' || isset($this->eventKeys[$key])) return null;
+        $this->eventKeys[$key] = true;
+        return $this->create($data);
+    }
+    public function listByTableId(int $tableId): array
+    {
+        return array_values(array_filter($this->rows, static fn (array $r): bool => $r['table_id'] === $tableId));
+    }
+    public function listByRole(string $role, int $limit = 50): array
+    {
+        return array_values(array_filter($this->rows, static fn (array $r): bool => $r['target_role'] === $role));
+    }
+    public function countUnreadByRole(string $role): int
+    {
+        return count(array_filter($this->rows, static fn (array $r): bool => $r['target_role'] === $role && !$r['is_read']));
+    }
+    public function markReadForRole(int $id, string $role): bool
+    {
+        if (!isset($this->rows[$id]) || $this->rows[$id]['target_role'] !== $role) return false;
+        $this->rows[$id]['is_read'] = true;
+        return true;
+    }
+}
+
+final class TestSettingsRepo implements SettingsRepositoryInterface
+{
+    public function getRestaurantSettings(): ?array
+    {
+        return ['id' => 1, 'name' => 'Dapur Pedas', 'address' => 'Jl. Uji', 'receipt_note' => 'Terima kasih', 'logo_path' => null];
+    }
+    public function updateRestaurantSettings(array $data): array { return $data; }
+}
+
+final class TestUserRepo implements UserRepositoryInterface
+{
+    public function findById(int $id): ?User
+    {
+        return match ($id) {
+            1 => new User(1, 'Kasir Satu', 'kasir1', 'h', User::ROLE_KASIR, true),
+            2 => new User(2, 'Admin Satu', 'admin1', 'h', User::ROLE_ADMIN, true),
+            default => null,
+        };
+    }
+    public function findByUsername(string $username): ?User { return null; }
+}
+
+function check(mixed $expected, mixed $actual, string $label): void
+{
+    if ($expected !== $actual) {
+        fwrite(STDERR, "[FAIL] {$label}: expected " . var_export($expected, true) . ', got ' . var_export($actual, true) . "\n");
+        exit(1);
+    }
+    echo "[PASS] {$label}\n";
+}
+
+$catalogRepo = new TestCatalogRepo();
+$tableRepo = new TestTableRepo();
+$orderRepo = new TestOrderRepo();
+$paymentRepo = new TestPaymentRepo();
+$notifRepo = new TestNotificationRepo();
+
+$orderSvc = new OrderService($catalogRepo, $tableRepo, $orderRepo, $notifRepo);
+$kitchenSvc = new KitchenService($orderRepo, $tableRepo, $notifRepo);
+$cashierSvc = new CashierService($orderRepo, $paymentRepo, $tableRepo, new TestSettingsRepo(), new TestUserRepo(), $notifRepo);
+$reportSvc = new ReportService($orderRepo, $paymentRepo, $tableRepo, $notifRepo);
+
+// 1. Pelanggan pesan lewat QR (harga klien dipalsukan = 1, harus diabaikan server).
+$created = $orderSvc->createOrder('tok-m03-valid', [
+    ['menu_id' => 1, 'qty' => 2, 'spice_level_id' => 2, 'addon_ids' => [1], 'unit_price_int' => 1, 'note' => 'Tanpa daun bawang'],
+]);
+check(201, $created['status'], 'Pelanggan membuat pesanan valid');
+// (14000 + 2000 + 5000) * 2 = 42000
+check(42000, $created['data']['total_int'], 'Server menghitung ulang total pesanan (42000)');
+$orderId = (int) $created['data']['id'];
+
+// 2. Pesanan belum dibayar TIDAK boleh masuk pendapatan Dashboard/Laporan.
+$dashBefore = $reportSvc->getDashboard();
+check(0, $dashBefore['data']['kpi']['today_revenue_int'], 'Pendapatan 0 sebelum pembayaran Lunas');
+check(0, $dashBefore['data']['kpi']['today_transactions'], 'Jumlah transaksi 0 sebelum pembayaran Lunas');
+check(1, $dashBefore['data']['kpi']['active_orders'], 'Pesanan aktif terhitung 1');
+
+// 3. Dapur memproses berurutan.
+$skip = $kitchenSvc->advanceOrderStatus($orderId, 'Siap', 9, User::ROLE_DAPUR);
+check(422, $skip['status'], 'Dapur tidak bisa melompati status');
+check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Diterima', 9, User::ROLE_DAPUR)['status'], 'Menunggu -> Diterima');
+check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Diproses', 9, User::ROLE_DAPUR)['status'], 'Diterima -> Diproses');
+check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Siap', 9, User::ROLE_DAPUR)['status'], 'Diproses -> Siap');
+check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Selesai', 9, User::ROLE_DAPUR)['status'], 'Siap -> Selesai');
+
+// 4. Kasir mengonfirmasi pembayaran Tunai.
+$pay = $cashierSvc->confirmPayment($orderId, 'Tunai', 50000, 1, 'Kasir Satu', User::ROLE_KASIR);
+check(201, $pay['status'], 'Pembayaran Tunai berhasil');
+check(8000, $pay['data']['payment']['change_int'], 'Kembalian otomatis 8000');
+
+// 5. Pembayaran ganda ditolak.
+check(409, $cashierSvc->confirmPayment($orderId, 'QRIS', null, 2, 'Admin Satu', User::ROLE_ADMIN, true)['status'], 'Pembayaran ganda ditolak 409');
+
+// 6. Konsistensi Dashboard & Laporan dengan data Kasir.
+$txs = $cashierSvc->listTransactions(20);
+$dashAfter = $reportSvc->getDashboard();
+$dailyReport = $reportSvc->getSalesReport('daily');
+check(1, count($txs['data']), 'Riwayat Kasir berisi 1 transaksi');
+check(42000, $dashAfter['data']['kpi']['today_revenue_int'], 'Dashboard pendapatan sesuai Kasir (42000)');
+check(1, $dashAfter['data']['kpi']['today_transactions'], 'Dashboard transaksi sesuai Kasir (1)');
+check(42000, $dailyReport['data']['summary']['total_revenue_int'], 'Laporan harian pendapatan sesuai Kasir (42000)');
+check(42000, $dailyReport['data']['payment_methods']['Tunai']['total_int'], 'Laporan metode Tunai benar (42000)');
+check(2, $dailyReport['data']['top_menus'][0]['qty'], 'Laporan menu terlaris qty 2');
+check(422, $reportSvc->getSalesReport('invalid')['status'], 'Periode laporan tidak valid ditolak 422');
+
+// 7. Deduplikasi notifikasi berbasis event_key (simulasi panggilan bersamaan).
+$raceKey = 'order:' . $orderId . ':created:role:Admin';
+$dupTry1 = $notifRepo->createOnce([
+    'target_role' => User::ROLE_ADMIN,
+    'table_id' => 1,
+    'order_id' => $orderId,
+    'category' => 'Pesanan baru',
+    'message' => 'Duplikat uji A',
+    'event_key' => $raceKey,
+]);
+$dupTry2 = $notifRepo->createOnce([
+    'target_role' => User::ROLE_ADMIN,
+    'table_id' => 1,
+    'order_id' => $orderId,
+    'category' => 'Pesanan baru',
+    'message' => 'Duplikat uji B',
+    'event_key' => $raceKey,
+]);
+check(null, $dupTry1, 'event_key duplikat A ditolak idempoten');
+check(null, $dupTry2, 'event_key duplikat B ditolak idempoten');
+$matchingCount = count(array_filter($notifRepo->rows, static fn (array $r): bool => ($r['event_key'] ?? '') === $raceKey));
+check(1, $matchingCount, 'Tepat 1 baris notifikasi tersimpan untuk event_key yang sama');
+
+// 8. Uji kelengkapan laporan melebihi 200 transaksi (250 Lunas tambahan + 1 Belum lunas).
+for ($i = 1; $i <= 250; $i++) {
+    $oid = 1000 + $i;
+    $orderRepo->orders[$oid] = [
+        'id' => $oid,
+        'order_no' => 'ORD-BULK-' . $i,
+        'trx_no' => 'TRX-BULK-' . $i,
+        'table_id' => 1,
+        'session_id' => 1,
+        'status' => 'Selesai',
+        'payment_status' => 'Lunas',
+        'total_int' => 1000,
+        'created_at' => gmdate('c'),
+        'updated_at' => gmdate('c'),
+    ];
+    $paymentRepo->create([
+        'order_id' => $oid,
+        'method' => 'QRIS',
+        'total_int' => 1000,
+        'cash_received_int' => null,
+        'change_int' => null,
+        'confirmed_by_user_id' => 1,
+        'confirmed_at' => gmdate('c'),
+    ]);
+}
+$orderRepo->orders[9999] = [
+    'id' => 9999,
+    'order_no' => 'ORD-UNPAID-SKIP',
+    'trx_no' => 'TRX-UNPAID-SKIP',
+    'table_id' => 1,
+    'session_id' => 1,
+    'status' => 'Siap',
+    'payment_status' => 'Belum',
+    'total_int' => 999000,
+    'created_at' => gmdate('c'),
+    'updated_at' => gmdate('c'),
+];
+$bulkReport = $reportSvc->getSalesReport('daily');
+check(251, $bulkReport['data']['summary']['total_transactions'], 'Laporan menghitung seluruh 251 transaksi Lunas (>200)');
+check(42000 + 250000, $bulkReport['data']['summary']['total_revenue_int'], 'Pendapatan 251 transaksi Lunas akurat dan mengecualikan belum lunas');
+
+echo "Seluruh pengujian unit/logika in-memory selesai dan lulus.\n";
+echo "CATATAN: Uji in-memory BUKAN uji multi-proses MySQL 8.0+ PDO / end-to-end database nyata.\n";
+echo "         Konkurensi nyata unique index event_key wajib diuji terhadap MySQL 8.0+ live.\n";

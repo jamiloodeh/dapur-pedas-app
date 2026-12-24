@@ -1,0 +1,362 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Helpers\Security;
+use App\Models\User;
+use App\Repositories\Contracts\CatalogRepositoryInterface;
+use App\Repositories\Contracts\NotificationRepositoryInterface;
+use App\Repositories\Contracts\OrderRepositoryInterface;
+use App\Repositories\Contracts\TableRepositoryInterface;
+
+final class OrderService
+{
+    private const MAX_ITEMS_PER_ORDER = 40;
+    private const MAX_QTY_PER_ITEM = 99;
+    private const MAX_NOTE_LENGTH = 250;
+
+    public function __construct(
+        private readonly CatalogRepositoryInterface $catalog,
+        private readonly TableRepositoryInterface $tables,
+        private readonly OrderRepositoryInterface $orders,
+        private readonly NotificationRepositoryInterface $notifications,
+    ) {
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function resolveTableByQrToken(string $qrToken): array
+    {
+        $cleanToken = trim($qrToken);
+        if ($cleanToken === '' || mb_strlen($cleanToken, 'UTF-8') > 64) {
+            return ['ok' => false, 'status' => 400, 'error' => 'Kode QR meja tidak valid.'];
+        }
+
+        $table = $this->tables->findByQrToken($cleanToken);
+        if ($table === null || !(bool) ($table['is_active'] ?? false)) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan atau sedang nonaktif.'];
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => [
+                'table_code' => $table['table_code'],
+                'label' => $table['label'],
+                'status' => $table['status'],
+            ],
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function getPublicCatalog(): array
+    {
+        $categories = $this->catalog->listCategories(true);
+        $categoryMap = [];
+        foreach ($categories as $cat) {
+            $categoryMap[(int) $cat['id']] = (string) $cat['name'];
+        }
+
+        $menus = [];
+        foreach ($this->catalog->listMenus(false) as $menu) {
+            $catId = (int) $menu['category_id'];
+            if (!isset($categoryMap[$catId])) {
+                continue;
+            }
+            $menus[] = [
+                'id' => $menu['id'],
+                'category_id' => $catId,
+                'category_name' => $categoryMap[$catId],
+                'name' => $menu['name'],
+                'description' => $menu['description'],
+                'price_int' => $menu['price_int'],
+                'image_path' => isset($menu['image_path']) && is_string($menu['image_path']) && Security::isSafeUrl($menu['image_path'])
+                    ? $menu['image_path']
+                    : null,
+                'is_available' => (bool) $menu['is_active'],
+            ];
+        }
+
+        return [
+            'categories' => $categories,
+            'menus' => $menus,
+            'spice_levels' => $this->catalog->listSpiceLevels(true),
+            'addons' => $this->catalog->listAddons(true),
+        ];
+    }
+
+    /**
+     * Membuat pesanan baru dengan perhitungan ulang seluruh harga,
+     * tambahan pedas, add-on, dan total sepenuhnya di sisi server.
+     *
+     * @param array<int, mixed> $rawItems
+     * @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function createOrder(string $qrToken, array $rawItems): array
+    {
+        $cleanToken = trim($qrToken);
+        if ($cleanToken === '' || mb_strlen($cleanToken, 'UTF-8') > 64) {
+            return ['ok' => false, 'status' => 400, 'error' => 'Kode QR meja tidak valid.'];
+        }
+
+        $table = $this->tables->findByQrToken($cleanToken);
+        if ($table === null || !(bool) ($table['is_active'] ?? false)) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan atau sedang nonaktif.'];
+        }
+
+        if ($rawItems === [] || count($rawItems) > self::MAX_ITEMS_PER_ORDER) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Keranjang pesanan kosong atau melebihi batas item.'];
+        }
+
+        // Muat referensi aktif dari database (sumber harga tunggal yang sah).
+        $categoriesById = [];
+        foreach ($this->catalog->listCategories(true) as $cat) {
+            $categoriesById[(int) $cat['id']] = $cat;
+        }
+        $menusById = [];
+        foreach ($this->catalog->listMenus(true) as $menu) {
+            $menusById[(int) $menu['id']] = $menu;
+        }
+        $spicesById = [];
+        foreach ($this->catalog->listSpiceLevels(true) as $spice) {
+            $spicesById[(int) $spice['id']] = $spice;
+        }
+        $addonsById = [];
+        foreach ($this->catalog->listAddons(true) as $addon) {
+            $addonsById[(int) $addon['id']] = $addon;
+        }
+
+        $computedItems = [];
+        $orderTotal = 0;
+
+        foreach ($rawItems as $raw) {
+            if (!is_array($raw)) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Format item pesanan tidak valid.'];
+            }
+
+            $menuId = (int) ($raw['menu_id'] ?? 0);
+            $qty = (int) ($raw['qty'] ?? 0);
+            $note = trim((string) ($raw['note'] ?? ''));
+
+            if ($menuId <= 0 || !isset($menusById[$menuId])) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Ada menu yang tidak tersedia atau sudah habis.'];
+            }
+            if ($qty < 1 || $qty > self::MAX_QTY_PER_ITEM) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Jumlah pesanan tiap item harus antara 1–99.'];
+            }
+            if (mb_strlen($note, 'UTF-8') > self::MAX_NOTE_LENGTH) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Catatan item maksimal 250 karakter.'];
+            }
+
+            $menu = $menusById[$menuId];
+            $catId = (int) $menu['category_id'];
+            if (!isset($categoriesById[$catId])) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Kategori menu sedang tidak aktif.'];
+            }
+            $isFood = strtolower((string) $categoriesById[$catId]['name']) !== 'minuman';
+
+            $spiceLevelId = null;
+            $spiceName = null;
+            $spiceExtra = 0;
+            if ($isFood && isset($raw['spice_level_id']) && $raw['spice_level_id'] !== null && $raw['spice_level_id'] !== '') {
+                $candidateSpiceId = (int) $raw['spice_level_id'];
+                if (!isset($spicesById[$candidateSpiceId])) {
+                    return ['ok' => false, 'status' => 422, 'error' => 'Level pedas tidak valid atau nonaktif.'];
+                }
+                $spiceLevelId = $candidateSpiceId;
+                $spiceName = (string) $spicesById[$candidateSpiceId]['name'];
+                $spiceExtra = (int) $spicesById[$candidateSpiceId]['extra_price_int'];
+            }
+
+            $selectedAddons = [];
+            $addonTotal = 0;
+            if ($isFood && isset($raw['addon_ids']) && is_array($raw['addon_ids'])) {
+                $uniqueIds = array_unique(array_map('intval', $raw['addon_ids']));
+                foreach ($uniqueIds as $addonId) {
+                    if ($addonId <= 0 || !isset($addonsById[$addonId])) {
+                        return ['ok' => false, 'status' => 422, 'error' => 'Add-on tidak valid atau nonaktif.'];
+                    }
+                    $addon = $addonsById[$addonId];
+                    $addonPrice = (int) $addon['price_int'];
+                    $selectedAddons[] = [
+                        'addon_id' => $addonId,
+                        'addon_name_snapshot' => (string) $addon['name'],
+                        'addon_price_int' => $addonPrice,
+                    ];
+                    $addonTotal += $addonPrice;
+                }
+            }
+
+            $unitPrice = (int) $menu['price_int'] + $spiceExtra + $addonTotal;
+            $lineTotal = $unitPrice * $qty;
+            $orderTotal += $lineTotal;
+
+            $computedItems[] = [
+                'menu_id' => $menuId,
+                'menu_name_snapshot' => (string) $menu['name'],
+                'spice_level_id' => $spiceLevelId,
+                'spice_name_snapshot' => $spiceName,
+                'spice_extra_int' => $spiceExtra,
+                'qty' => $qty,
+                'unit_price_int' => $unitPrice,
+                'line_total_int' => $lineTotal,
+                'note' => $note,
+                'addons' => $selectedAddons,
+            ];
+        }
+
+        $tableId = (int) $table['id'];
+        $session = $this->orders->findActiveSessionByTableId($tableId);
+        if ($session === null) {
+            $session = $this->orders->createTableSession($tableId);
+        }
+        $sessionId = (int) ($session['id'] ?? 0);
+
+        $suffix = date('ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        $orderNo = 'ORD-' . $suffix;
+        $trxNo = 'TRX-' . $suffix;
+
+        $createdOrder = $this->orders->createOrder([
+            'order_no' => $orderNo,
+            'trx_no' => $trxNo,
+            'table_id' => $tableId,
+            'session_id' => $sessionId,
+            'status' => 'Menunggu',
+            'payment_status' => 'Belum',
+            'total_int' => $orderTotal,
+        ]);
+
+        $orderId = (int) $createdOrder['id'];
+        $savedItems = [];
+
+        foreach ($computedItems as $item) {
+            $addons = $item['addons'];
+            unset($item['addons']);
+            $item['order_id'] = $orderId;
+            $savedItem = $this->orders->createOrderItem($item);
+            $itemId = (int) $savedItem['id'];
+
+            $savedAddons = [];
+            foreach ($addons as $addon) {
+                $addon['order_item_id'] = $itemId;
+                $savedAddons[] = $this->orders->createOrderItemAddon($addon);
+            }
+            $savedItem['addons'] = $savedAddons;
+            $savedItems[] = $savedItem;
+        }
+
+        $this->tables->update($tableId, ['status' => 'Aktif']);
+
+        $this->orders->createStatusLog([
+            'order_id' => $orderId,
+            'from_status' => null,
+            'to_status' => 'Menunggu',
+            'changed_by_user_id' => null,
+            'note' => 'Pesanan dikirim pelanggan dari Meja ' . $table['table_code'],
+        ]);
+
+        $this->notifications->createOnce([
+            'target_role' => User::ROLE_DAPUR,
+            'table_id' => $tableId,
+            'order_id' => $orderId,
+            'category' => 'Pesanan baru',
+            'message' => 'Pesanan baru ' . $orderNo . ', meja ' . $table['table_code'],
+            'event_key' => 'order:' . $orderId . ':created:role:Dapur',
+        ]);
+
+        $this->notifications->createOnce([
+            'target_role' => User::ROLE_KASIR,
+            'table_id' => $tableId,
+            'order_id' => $orderId,
+            'category' => 'Tagihan',
+            'message' => 'Tagihan baru ' . $orderNo . ', meja ' . $table['table_code'],
+            'event_key' => 'order:' . $orderId . ':created:role:Kasir',
+        ]);
+
+        $this->notifications->createOnce([
+            'target_role' => User::ROLE_ADMIN,
+            'table_id' => $tableId,
+            'order_id' => $orderId,
+            'category' => 'Pesanan baru',
+            'message' => 'Pesanan baru ' . $orderNo . ' masuk dari meja ' . $table['table_code'],
+            'event_key' => 'order:' . $orderId . ':created:role:Admin',
+        ]);
+
+        $this->notifications->createOnce([
+            'target_role' => null,
+            'table_id' => $tableId,
+            'order_id' => $orderId,
+            'category' => 'Status pesanan',
+            'message' => 'Pesanan ' . $orderNo . ' terkirim ke dapur',
+            'event_key' => 'order:' . $orderId . ':created:table:' . $tableId,
+        ]);
+
+        $createdOrder['table_code'] = $table['table_code'];
+        $createdOrder['items'] = $savedItems;
+
+        return [
+            'ok' => true,
+            'status' => 201,
+            'data' => $createdOrder,
+        ];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>, error?: string} */
+    public function getTableOrderStatus(string $qrToken): array
+    {
+        $cleanToken = trim($qrToken);
+        if ($cleanToken === '' || mb_strlen($cleanToken, 'UTF-8') > 64) {
+            return ['ok' => false, 'status' => 400, 'error' => 'Kode QR meja tidak valid.'];
+        }
+
+        $table = $this->tables->findByQrToken($cleanToken);
+        if ($table === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+
+        $tableId = (int) $table['id'];
+        $session = $this->orders->findActiveSessionByTableId($tableId);
+        if ($session === null) {
+            return ['ok' => true, 'status' => 200, 'data' => []];
+        }
+
+        $orders = $this->orders->listOrdersByTableSession($tableId, (int) $session['id']);
+        $hydrated = [];
+        foreach ($orders as $order) {
+            $orderId = (int) $order['id'];
+            $items = $this->orders->listOrderItems($orderId);
+            foreach ($items as &$item) {
+                $item['addons'] = $this->orders->listOrderItemAddons((int) $item['id']);
+            }
+            unset($item);
+            $order['table_code'] = $table['table_code'];
+            $order['items'] = $items;
+            $order['logs'] = $this->orders->listStatusLogs($orderId);
+            $hydrated[] = $order;
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $hydrated];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>, error?: string} */
+    public function getTableNotifications(string $qrToken): array
+    {
+        $cleanToken = trim($qrToken);
+        if ($cleanToken === '' || mb_strlen($cleanToken, 'UTF-8') > 64) {
+            return ['ok' => false, 'status' => 400, 'error' => 'Kode QR meja tidak valid.'];
+        }
+
+        $table = $this->tables->findByQrToken($cleanToken);
+        if ($table === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+
+        $rows = array_values(array_filter(
+            $this->notifications->listByTableId((int) $table['id']),
+            static fn (array $n): bool => $n['target_role'] === null
+        ));
+
+        return ['ok' => true, 'status' => 200, 'data' => $rows];
+    }
+}

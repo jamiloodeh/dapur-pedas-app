@@ -1,0 +1,475 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Helpers\Security;
+use App\Models\User;
+use App\Repositories\Contracts\CatalogRepositoryInterface;
+use App\Repositories\Contracts\SettingsRepositoryInterface;
+use App\Repositories\Contracts\StaffRepositoryInterface;
+use App\Repositories\Contracts\TableRepositoryInterface;
+
+final class AdminService
+{
+    public function __construct(
+        private readonly CatalogRepositoryInterface $catalog,
+        private readonly TableRepositoryInterface $tables,
+        private readonly StaffRepositoryInterface $staff,
+        private readonly SettingsRepositoryInterface $settings,
+        private readonly string $appUrl,
+        private readonly int $passwordMinLength = Security::PASSWORD_MIN_LENGTH,
+    ) {
+    }
+
+    /** @return array<string, mixed> */
+    public function listAllCatalog(): array
+    {
+        return [
+            'categories' => $this->catalog->listCategories(false),
+            'menus' => $this->catalog->listMenus(false),
+            'spice_levels' => $this->catalog->listSpiceLevels(false),
+            'addons' => $this->catalog->listAddons(false),
+        ];
+    }
+
+    // ---- Kategori ----
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function saveCategory(?int $id, string $name, bool $isActive = true, int $sortOrder = 0): array
+    {
+        $cleanName = trim($name);
+        if ($cleanName === '' || mb_strlen($cleanName, 'UTF-8') > 60) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama kategori wajib diisi (maks. 60 karakter).'];
+        }
+
+        if ($id === null) {
+            return ['ok' => true, 'status' => 201, 'data' => $this->catalog->createCategory([
+                'name' => $cleanName,
+                'sort_order' => max(0, $sortOrder),
+                'is_active' => $isActive,
+            ])];
+        }
+
+        if ($this->catalog->findCategoryById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Kategori tidak ditemukan.'];
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->catalog->updateCategory($id, [
+            'name' => $cleanName,
+            'sort_order' => max(0, $sortOrder),
+            'is_active' => $isActive,
+        ])];
+    }
+
+    /** @return array{ok: bool, status: int, error?: string} */
+    public function deleteCategory(int $id): array
+    {
+        if ($this->catalog->findCategoryById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Kategori tidak ditemukan.'];
+        }
+
+        if ($this->catalog->isCategoryUsedByMenu($id)) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Kategori masih dipakai menu dan tidak dapat dihapus.'];
+        }
+
+        $this->catalog->deleteCategory($id);
+        return ['ok' => true, 'status' => 200];
+    }
+
+    // ---- Menu ----
+
+    /** @param array<string, mixed> $input
+     *  @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function saveMenu(?int $id, array $input, ?string $uploadedImagePath = null): array
+    {
+        $name = trim((string) ($input['name'] ?? ''));
+        $description = trim((string) ($input['description'] ?? ''));
+        $categoryId = (int) ($input['category_id'] ?? 0);
+        $priceRaw = (string) ($input['price_int'] ?? '');
+        $isActive = array_key_exists('is_active', $input) ? filter_var($input['is_active'], FILTER_VALIDATE_BOOL) : true;
+
+        if ($name === '' || mb_strlen($name, 'UTF-8') > 120) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama menu wajib diisi (maks. 120 karakter).'];
+        }
+
+        if (!preg_match('/^\d+$/', $priceRaw) || (int) $priceRaw <= 0) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Harga ditulis angka tanpa titik dan harus di atas 0.'];
+        }
+
+        if ($categoryId <= 0 || $this->catalog->findCategoryById($categoryId) === null) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Kategori belum tersedia.'];
+        }
+
+        $payload = [
+            'category_id' => $categoryId,
+            'name' => $name,
+            'description' => $description,
+            'price_int' => (int) $priceRaw,
+            'is_active' => $isActive,
+        ];
+
+        if ($uploadedImagePath !== null) {
+            $payload['image_path'] = $uploadedImagePath;
+        }
+
+        if ($id === null) {
+            return ['ok' => true, 'status' => 201, 'data' => $this->catalog->createMenu($payload)];
+        }
+
+        if ($this->catalog->findMenuById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Menu tidak ditemukan.'];
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->catalog->updateMenu($id, $payload)];
+    }
+
+    /** @return array{ok: bool, status: int, error?: string} */
+    public function deleteMenu(int $id): array
+    {
+        if ($this->catalog->findMenuById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Menu tidak ditemukan.'];
+        }
+
+        $this->catalog->deleteMenu($id);
+        return ['ok' => true, 'status' => 200];
+    }
+
+    // ---- Level pedas ----
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function saveSpiceLevel(?int $id, string $name, string $extraPriceRaw, bool $isActive = true, int $sortOrder = 0): array
+    {
+        $cleanName = trim($name);
+        if ($cleanName === '' || mb_strlen($cleanName, 'UTF-8') > 60) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama level pedas wajib diisi (maks. 60 karakter).'];
+        }
+        if (!preg_match('/^\d+$/', $extraPriceRaw)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Tambahan harga ditulis angka bulat tanpa titik.'];
+        }
+
+        $payload = [
+            'name' => $cleanName,
+            'extra_price_int' => (int) $extraPriceRaw,
+            'sort_order' => max(0, $sortOrder),
+            'is_active' => $isActive,
+        ];
+
+        if ($id === null) {
+            return ['ok' => true, 'status' => 201, 'data' => $this->catalog->createSpiceLevel($payload)];
+        }
+
+        if ($this->catalog->findSpiceLevelById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Level pedas tidak ditemukan.'];
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->catalog->updateSpiceLevel($id, $payload)];
+    }
+
+    // ---- Add-on ----
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function saveAddon(?int $id, string $name, string $priceRaw, bool $isActive = true): array
+    {
+        $cleanName = trim($name);
+        if ($cleanName === '' || mb_strlen($cleanName, 'UTF-8') > 80) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama add-on wajib diisi (maks. 80 karakter).'];
+        }
+        if (!preg_match('/^\d+$/', $priceRaw)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Harga add-on ditulis angka bulat tanpa titik.'];
+        }
+
+        $payload = [
+            'name' => $cleanName,
+            'price_int' => (int) $priceRaw,
+            'is_active' => $isActive,
+        ];
+
+        if ($id === null) {
+            return ['ok' => true, 'status' => 201, 'data' => $this->catalog->createAddon($payload)];
+        }
+
+        if ($this->catalog->findAddonById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Add-on tidak ditemukan.'];
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->catalog->updateAddon($id, $payload)];
+    }
+
+    /** @return array{ok: bool, status: int, error?: string} */
+    public function deleteAddon(int $id): array
+    {
+        if ($this->catalog->findAddonById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Add-on tidak ditemukan.'];
+        }
+        $this->catalog->deleteAddon($id);
+        return ['ok' => true, 'status' => 200];
+    }
+
+    // ---- Meja & QR Generator ----
+
+    /** @return array<int, array<string, mixed>> */
+    public function listTablesWithQrUrl(): array
+    {
+        return array_map(fn (array $table): array => $this->attachQrData($table), $this->tables->listTables(false));
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function saveTable(?int $id, string $tableCode, string $label, bool $isActive = true): array
+    {
+        $cleanCode = trim($tableCode);
+        $cleanLabel = trim($label);
+
+        if ($cleanCode === '' || !preg_match('/^[A-Za-z0-9_-]{1,20}$/', $cleanCode)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nomor meja hanya boleh huruf, angka, "-" atau "_" (maks. 20 karakter).'];
+        }
+
+        $duplicate = $this->tables->findByCode($cleanCode);
+        if ($duplicate !== null && (int) $duplicate['id'] !== (int) ($id ?? 0)) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Nomor meja sudah dipakai.'];
+        }
+
+        if ($id === null) {
+            $created = $this->tables->create([
+                'table_code' => $cleanCode,
+                'label' => $cleanLabel,
+                'qr_token' => $this->generateQrToken(),
+                'status' => $isActive ? 'Tersedia' : 'Nonaktif',
+                'is_active' => $isActive,
+            ]);
+            return ['ok' => true, 'status' => 201, 'data' => $this->attachQrData($created)];
+        }
+
+        $existing = $this->tables->findById($id);
+        if ($existing === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+
+        $hasUnpaid = $this->tables->hasUnpaidOrders($id);
+        if ($hasUnpaid && $existing['table_code'] !== $cleanCode) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Meja memiliki tagihan belum lunas; nomor tidak dapat diubah.'];
+        }
+        if ($hasUnpaid && !$isActive) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Meja memiliki tagihan belum lunas dan tidak dapat dinonaktifkan.'];
+        }
+
+        $updated = $this->tables->update($id, [
+            'table_code' => $cleanCode,
+            'label' => $cleanLabel,
+            'is_active' => $isActive,
+            'status' => !$isActive ? 'Nonaktif' : ($existing['status'] === 'Aktif' ? 'Aktif' : 'Tersedia'),
+        ]);
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->attachQrData($updated)];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function regenerateTableQr(int $id): array
+    {
+        if ($this->tables->findById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+
+        $updated = $this->tables->update($id, ['qr_token' => $this->generateQrToken()]);
+        return ['ok' => true, 'status' => 200, 'data' => $this->attachQrData($updated)];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function closeTableSession(int $id): array
+    {
+        $existing = $this->tables->findById($id);
+        if ($existing === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+
+        if ($this->tables->hasUnpaidOrders($id)) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Masih ada tagihan belum dibayar pada meja ini.'];
+        }
+
+        $this->tables->closeActiveSessions($id);
+        $updated = $this->tables->update($id, [
+            'status' => $existing['is_active'] ? 'Tersedia' : 'Nonaktif',
+        ]);
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->attachQrData($updated)];
+    }
+
+    // ---- Staf ----
+
+    /** @return array<int, array<string, mixed>> */
+    public function listStaff(): array
+    {
+        return array_map(static fn (User $u): array => $u->toPublicArray(), $this->staff->listAll());
+    }
+
+    /** @param array<string, mixed> $input
+     *  @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function createStaff(array $input): array
+    {
+        $name = trim((string) ($input['name'] ?? ''));
+        $username = trim((string) ($input['username'] ?? ''));
+        $role = trim((string) ($input['role'] ?? ''));
+        $password = (string) ($input['password'] ?? '');
+
+        if ($name === '' || mb_strlen($name, 'UTF-8') > 100) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama staf wajib diisi.'];
+        }
+        if ($username === '' || !preg_match('/^[A-Za-z0-9._-]{3,60}$/', $username)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Username 3–60 karakter (huruf, angka, titik, "-", "_").'];
+        }
+        if (!User::isValidRole($role)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Role harus Dapur, Kasir, atau Admin.'];
+        }
+        if (!Security::isValidNewPassword($password, $this->passwordMinLength)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Password awal minimal ' . $this->passwordMinLength . ' karakter.'];
+        }
+        if ($this->staff->findByUsername($username) !== null) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Username sudah digunakan.'];
+        }
+
+        $created = $this->staff->create([
+            'name' => $name,
+            'username' => $username,
+            'role' => $role,
+            'password_hash' => Security::hashPassword($password),
+            'is_active' => true,
+        ]);
+
+        return ['ok' => true, 'status' => 201, 'data' => $created->toPublicArray()];
+    }
+
+    /** @param array<string, mixed> $input
+     *  @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function updateStaff(int $id, array $input): array
+    {
+        $existing = $this->staff->findById($id);
+        if ($existing === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Staf tidak ditemukan.'];
+        }
+
+        $name = trim((string) ($input['name'] ?? $existing->name));
+        $role = trim((string) ($input['role'] ?? $existing->role));
+        $isActive = array_key_exists('is_active', $input)
+            ? filter_var($input['is_active'], FILTER_VALIDATE_BOOL)
+            : $existing->isActive;
+
+        if ($name === '' || mb_strlen($name, 'UTF-8') > 100) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama staf wajib diisi.'];
+        }
+        if (!User::isValidRole($role)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Role harus Dapur, Kasir, atau Admin.'];
+        }
+
+        $updated = $this->staff->update($id, [
+            'name' => $name,
+            'role' => $role,
+            'is_active' => $isActive,
+        ]);
+
+        return ['ok' => true, 'status' => 200, 'data' => $updated->toPublicArray()];
+    }
+
+    /** @return array{ok: bool, status: int, error?: string} */
+    public function resetStaffPassword(int $id, string $newPassword, string $confirmPassword): array
+    {
+        if ($this->staff->findById($id) === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Staf tidak ditemukan.'];
+        }
+        if (!Security::isValidNewPassword($newPassword, $this->passwordMinLength) || $newPassword !== $confirmPassword) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Password baru min. ' . $this->passwordMinLength . ' karakter dan harus sama.'];
+        }
+
+        $this->staff->update($id, ['password_hash' => Security::hashPassword($newPassword)]);
+        return ['ok' => true, 'status' => 200];
+    }
+
+    // ---- Pengaturan, Profil, & Ubah Password ----
+
+    /** @return array<string, mixed> */
+    public function getSettings(): array
+    {
+        return $this->settings->getRestaurantSettings() ?? [
+            'name' => 'Dapur Pedas (contoh)',
+            'address' => '',
+            'receipt_note' => '',
+            'logo_path' => null,
+        ];
+    }
+
+    /** @param array<string, mixed> $input
+     *  @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function updateSettings(array $input): array
+    {
+        $name = trim((string) ($input['name'] ?? ''));
+        $address = trim((string) ($input['address'] ?? ''));
+        $receiptNote = trim((string) ($input['receipt_note'] ?? ''));
+
+        if ($name === '' || mb_strlen($name, 'UTF-8') > 120) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama restoran wajib diisi.'];
+        }
+
+        $updated = $this->settings->updateRestaurantSettings([
+            'name' => $name,
+            'address' => $address,
+            'receipt_note' => $receiptNote,
+        ]);
+
+        return ['ok' => true, 'status' => 200, 'data' => $updated];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function updateOwnProfile(int $userId, string $name): array
+    {
+        $cleanName = trim($name);
+        if ($cleanName === '' || mb_strlen($cleanName, 'UTF-8') > 100) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama staf wajib diisi.'];
+        }
+        $existing = $this->staff->findById($userId);
+        if ($existing === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Profil tidak ditemukan.'];
+        }
+
+        $updated = $this->staff->update($userId, ['name' => $cleanName]);
+        return ['ok' => true, 'status' => 200, 'data' => $updated->toPublicArray()];
+    }
+
+    /** @return array{ok: bool, status: int, error?: string} */
+    public function changeOwnPassword(int $userId, string $oldPassword, string $newPassword, string $confirmPassword): array
+    {
+        $existing = $this->staff->findById($userId);
+        if ($existing === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Akun tidak ditemukan.'];
+        }
+
+        if ($oldPassword === '' || !Security::verifyPassword($oldPassword, $existing->passwordHash)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Password lama tidak sesuai.'];
+        }
+
+        if (!Security::isValidNewPassword($newPassword, $this->passwordMinLength) || $newPassword !== $confirmPassword) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Password baru min. ' . $this->passwordMinLength . ' karakter dan harus sama.'];
+        }
+
+        $this->staff->update($userId, ['password_hash' => Security::hashPassword($newPassword)]);
+        return ['ok' => true, 'status' => 200];
+    }
+
+    private function generateQrToken(): string
+    {
+        return bin2hex(random_bytes(16));
+    }
+
+    /** @param array<string, mixed> $table
+     *  @return array<string, mixed>
+     */
+    private function attachQrData(array $table): array
+    {
+        $token = (string) ($table['qr_token'] ?? '');
+        $table['qr_url'] = $token !== '' ? $this->appUrl . '/?table=' . rawurlencode($token) : '';
+        return $table;
+    }
+}

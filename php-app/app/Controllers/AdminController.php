@@ -1,0 +1,247 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Helpers\Logger;
+use App\Helpers\Response;
+use App\Helpers\Upload;
+use App\Middleware\AuthMiddleware;
+use App\Models\User;
+use App\Services\AdminService;
+use RuntimeException;
+
+final class AdminController
+{
+    public function __construct(
+        private readonly AdminService $admin,
+        private readonly AuthMiddleware $auth,
+    ) {
+    }
+
+    public function getCatalog(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->guard(fn (): array => ['ok' => true, 'data' => $this->admin->listAllCatalog()]);
+    }
+
+    public function saveCategory(?int $id = null): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(function () use ($id, $input): array {
+            return $this->admin->saveCategory(
+                $id,
+                (string) ($input['name'] ?? ''),
+                array_key_exists('is_active', $input) ? filter_var($input['is_active'], FILTER_VALIDATE_BOOL) : true,
+                (int) ($input['sort_order'] ?? 0),
+            );
+        });
+    }
+
+    public function deleteCategory(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->deleteCategory($id));
+    }
+
+    public function saveMenu(?int $id = null): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+
+        $imagePath = null;
+        if (isset($_FILES['image']) && is_array($_FILES['image']) && (int) ($_FILES['image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $upload = Upload::saveMenuImage($_FILES['image']);
+            if (!$upload['ok']) {
+                Response::json(['ok' => false, 'error' => $upload['error'] ?? 'Upload foto gagal.'], 422);
+            }
+            $imagePath = $upload['path'] ?? null;
+        }
+
+        $this->guard(fn (): array => $this->admin->saveMenu($id, $input, $imagePath));
+    }
+
+    public function deleteMenu(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->deleteMenu($id));
+    }
+
+    public function saveSpiceLevel(?int $id = null): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(function () use ($id, $input): array {
+            return $this->admin->saveSpiceLevel(
+                $id,
+                (string) ($input['name'] ?? ''),
+                (string) ($input['extra_price_int'] ?? ''),
+                array_key_exists('is_active', $input) ? filter_var($input['is_active'], FILTER_VALIDATE_BOOL) : true,
+                (int) ($input['sort_order'] ?? 0),
+            );
+        });
+    }
+
+    public function saveAddon(?int $id = null): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(function () use ($id, $input): array {
+            return $this->admin->saveAddon(
+                $id,
+                (string) ($input['name'] ?? ''),
+                (string) ($input['price_int'] ?? ''),
+                array_key_exists('is_active', $input) ? filter_var($input['is_active'], FILTER_VALIDATE_BOOL) : true,
+            );
+        });
+    }
+
+    public function deleteAddon(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->deleteAddon($id));
+    }
+
+    public function listTables(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->guard(fn (): array => ['ok' => true, 'data' => $this->admin->listTablesWithQrUrl()]);
+    }
+
+    public function saveTable(?int $id = null): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(function () use ($id, $input): array {
+            return $this->admin->saveTable(
+                $id,
+                (string) ($input['table_code'] ?? ''),
+                (string) ($input['label'] ?? ''),
+                array_key_exists('is_active', $input) ? filter_var($input['is_active'], FILTER_VALIDATE_BOOL) : true,
+            );
+        });
+    }
+
+    public function regenerateTableQr(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->regenerateTableQr($id));
+    }
+
+    public function closeTableSession(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->closeTableSession($id));
+    }
+
+    public function listStaff(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->guard(fn (): array => ['ok' => true, 'data' => $this->admin->listStaff()]);
+    }
+
+    public function createStaff(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->createStaff($input));
+    }
+
+    public function updateStaff(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->updateStaff($id, $input));
+    }
+
+    public function resetStaffPassword(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->resetStaffPassword(
+            $id,
+            (string) ($input['new_password'] ?? ''),
+            (string) ($input['confirm_password'] ?? ''),
+        ));
+    }
+
+    public function getSettings(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->guard(fn (): array => ['ok' => true, 'data' => $this->admin->getSettings()]);
+    }
+
+    public function updateSettings(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->updateSettings($input));
+    }
+
+    public function updateOwnProfile(): never
+    {
+        $user = $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->updateOwnProfile((int) $user['id'], (string) ($input['name'] ?? '')));
+    }
+
+    public function changeOwnPassword(): never
+    {
+        $user = $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->changeOwnPassword(
+            (int) $user['id'],
+            (string) ($input['old_password'] ?? ''),
+            (string) ($input['new_password'] ?? ''),
+            (string) ($input['confirm_password'] ?? ''),
+        ));
+    }
+
+    /** @param callable(): array<string, mixed> $action */
+    private function guard(callable $action): never
+    {
+        try {
+            $result = $action();
+        } catch (RuntimeException $e) {
+            Logger::warning('Admin action unavailable', ['reason' => $e->getMessage()]);
+            Response::json(['ok' => false, 'error' => 'Layanan data belum terhubung ke database.'], 503);
+        }
+
+        $status = isset($result['status']) ? (int) $result['status'] : 200;
+        unset($result['status']);
+        Response::json($result, $status);
+    }
+
+    /** @return array<string, mixed> */
+    private function readInputAndVerifyCsrf(): array
+    {
+        $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+        $payload = [];
+        if (str_contains($contentType, 'application/json')) {
+            $raw = file_get_contents('php://input');
+            if ($raw !== false && trim($raw) !== '') {
+                $decoded = json_decode($raw, true);
+                if (is_array($decoded)) {
+                    $payload = $decoded;
+                }
+            }
+        } elseif (is_array($_POST)) {
+            $payload = $_POST;
+        }
+
+        $headerToken = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;
+        $token = is_string($headerToken) && trim($headerToken) !== ''
+            ? trim($headerToken)
+            : (isset($payload['_csrf_token']) && is_string($payload['_csrf_token']) ? trim($payload['_csrf_token']) : null);
+
+        AuthMiddleware::requireCsrf($token);
+        return $payload;
+    }
+}

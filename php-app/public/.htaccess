@@ -1,0 +1,15 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Blokir akses langsung ke dotfiles (mis. .htaccess, .env)
+    RewriteRule (^|/)\. - [F,L]
+
+    # Layani file statis yang benar-benar ada (CSS, JS, gambar, font)
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # Teruskan seluruh URL aplikasi (/health, /pelanggan, /api/...) ke front controller
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
