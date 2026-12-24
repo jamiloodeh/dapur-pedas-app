@@ -45,22 +45,30 @@ final class AdminService
         }
 
         if ($id === null) {
-            return ['ok' => true, 'status' => 201, 'data' => $this->catalog->createCategory([
-                'name' => $cleanName,
-                'sort_order' => max(0, $sortOrder),
-                'is_active' => $isActive,
-            ])];
+            return [
+                'ok' => true,
+                'status' => 201,
+                'data' => $this->catalog->createCategory([
+                    'name' => $cleanName,
+                    'sort_order' => max(0, $sortOrder),
+                    'is_active' => $isActive,
+                ])
+            ];
         }
 
         if ($this->catalog->findCategoryById($id) === null) {
             return ['ok' => false, 'status' => 404, 'error' => 'Kategori tidak ditemukan.'];
         }
 
-        return ['ok' => true, 'status' => 200, 'data' => $this->catalog->updateCategory($id, [
-            'name' => $cleanName,
-            'sort_order' => max(0, $sortOrder),
-            'is_active' => $isActive,
-        ])];
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => $this->catalog->updateCategory($id, [
+                'name' => $cleanName,
+                'sort_order' => max(0, $sortOrder),
+                'is_active' => $isActive,
+            ])
+        ];
     }
 
     /** @return array{ok: bool, status: int, error?: string} */
@@ -213,7 +221,7 @@ final class AdminService
     /** @return array<int, array<string, mixed>> */
     public function listTablesWithQrUrl(): array
     {
-        return array_map(fn (array $table): array => $this->attachQrData($table), $this->tables->listTables(false));
+        return array_map(fn(array $table): array => $this->attachQrData($table), $this->tables->listTables(false));
     }
 
     /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
@@ -301,7 +309,7 @@ final class AdminService
     /** @return array<int, array<string, mixed>> */
     public function listStaff(): array
     {
-        return array_map(static fn (User $u): array => $u->toPublicArray(), $this->staff->listAll());
+        return array_map(static fn(User $u): array => $u->toPublicArray(), $this->staff->listAll());
     }
 
     /** @param array<string, mixed> $input
@@ -469,7 +477,7 @@ final class AdminService
     private function attachQrData(array $table): array
     {
         $token = (string) ($table['qr_token'] ?? '');
-        $table['qr_url'] = $token !== '' ? $this->appUrl . '/?table=' . rawurlencode($token) : '';
+        $table['qr_url'] = $token !== '' ? $this->appUrl . '/pelanggan?qr=' . rawurlencode($token) : '';
         return $table;
     }
 }
