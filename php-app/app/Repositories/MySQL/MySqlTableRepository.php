@@ -195,6 +195,107 @@ final class MySqlTableRepository implements TableRepositoryInterface
         $stmt->execute();
     }
 
+    public function closeSessionIfComplete(int $sessionId, ?string $closedAtIsoUtc = null): bool
+    {
+        if ($sessionId <= 0) {
+            return false;
+        }
+
+        $closedAtSql = ($closedAtIsoUtc !== null && trim($closedAtIsoUtc) !== '')
+            ? Database::toUtcSql($closedAtIsoUtc)
+            : Database::nowUtcSql();
+
+        return $this->db->transaction(function (PDO $pdo) use ($sessionId, $closedAtSql): bool {
+            // Urutan lock konsisten: table_sessions -> dining_tables -> orders.
+            $sessionStmt = $pdo->prepare(
+                'SELECT id, table_id, status FROM table_sessions WHERE id = :session_id FOR UPDATE'
+            );
+            $sessionStmt->bindValue(':session_id', $sessionId, PDO::PARAM_INT);
+            $sessionStmt->execute();
+            $sessionRow = $sessionStmt->fetch();
+
+            if (!is_array($sessionRow) || (string) ($sessionRow['status'] ?? '') !== 'Aktif') {
+                return false;
+            }
+
+            $tableId = (int) ($sessionRow['table_id'] ?? 0);
+            if ($tableId <= 0) {
+                return false;
+            }
+
+            $tableStmt = $pdo->prepare(
+                'SELECT id, status FROM dining_tables WHERE id = :table_id FOR UPDATE'
+            );
+            $tableStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $tableStmt->execute();
+            $tableRow = $tableStmt->fetch();
+
+            if (!is_array($tableRow)) {
+                return false;
+            }
+
+            $ordersStmt = $pdo->prepare(
+                'SELECT status, payment_status FROM orders WHERE session_id = :session_id FOR UPDATE'
+            );
+            $ordersStmt->bindValue(':session_id', $sessionId, PDO::PARAM_INT);
+            $ordersStmt->execute();
+            $orderRows = $ordersStmt->fetchAll();
+
+            if ($orderRows === []) {
+                return false;
+            }
+
+            foreach ($orderRows as $orderRow) {
+                if (
+                    (string) ($orderRow['payment_status'] ?? 'Belum') !== 'Lunas'
+                    || (string) ($orderRow['status'] ?? '') !== 'Selesai'
+                ) {
+                    return false;
+                }
+            }
+
+            $closeSessionStmt = $pdo->prepare(
+                'UPDATE table_sessions SET status = :session_done, closed_at = :closed_at '
+                . 'WHERE id = :session_id AND status = :session_active'
+            );
+            $closeSessionStmt->bindValue(':session_done', 'Selesai', PDO::PARAM_STR);
+            $closeSessionStmt->bindValue(':closed_at', $closedAtSql, PDO::PARAM_STR);
+            $closeSessionStmt->bindValue(':session_id', $sessionId, PDO::PARAM_INT);
+            $closeSessionStmt->bindValue(':session_active', 'Aktif', PDO::PARAM_STR);
+            $closeSessionStmt->execute();
+
+            if ($closeSessionStmt->rowCount() !== 1) {
+                return false;
+            }
+
+            // Jangan ubah meja Nonaktif, dan pastikan tidak ada sesi aktif lain di meja ini.
+            if ((string) ($tableRow['status'] ?? '') !== 'Nonaktif') {
+                $otherActiveStmt = $pdo->prepare(
+                    'SELECT 1 FROM table_sessions '
+                    . 'WHERE table_id = :table_id AND status = :session_active '
+                    . 'LIMIT 1 FOR UPDATE'
+                );
+                $otherActiveStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+                $otherActiveStmt->bindValue(':session_active', 'Aktif', PDO::PARAM_STR);
+                $otherActiveStmt->execute();
+
+                if ($otherActiveStmt->fetchColumn() === false) {
+                    $freeTableStmt = $pdo->prepare(
+                        'UPDATE dining_tables SET status = :available, updated_at = :updated_at '
+                        . 'WHERE id = :table_id AND status <> :inactive'
+                    );
+                    $freeTableStmt->bindValue(':available', 'Tersedia', PDO::PARAM_STR);
+                    $freeTableStmt->bindValue(':updated_at', $closedAtSql, PDO::PARAM_STR);
+                    $freeTableStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+                    $freeTableStmt->bindValue(':inactive', 'Nonaktif', PDO::PARAM_STR);
+                    $freeTableStmt->execute();
+                }
+            }
+
+            return true;
+        });
+    }
+
     /** @param array<string, mixed> $row
      *  @return array<string, mixed>
      */

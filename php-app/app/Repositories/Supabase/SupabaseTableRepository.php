@@ -94,6 +94,72 @@ final class SupabaseTableRepository implements TableRepositoryInterface
         );
     }
 
+    public function closeSessionIfComplete(int $sessionId, ?string $closedAtIsoUtc = null): bool
+    {
+        if ($sessionId <= 0) {
+            return false;
+        }
+
+        $sessions = $this->client->select('table_sessions', [
+            'select' => 'id,table_id,status',
+            'id' => 'eq.' . $sessionId,
+            'limit' => '1',
+        ]);
+        if ($sessions === [] || (string) ($sessions[0]['status'] ?? '') !== 'Aktif') {
+            return false;
+        }
+
+        $tableId = (int) ($sessions[0]['table_id'] ?? 0);
+        if ($tableId <= 0) {
+            return false;
+        }
+
+        $orders = $this->client->select('orders', [
+            'select' => 'id,status,payment_status',
+            'session_id' => 'eq.' . $sessionId,
+        ]);
+        if ($orders === []) {
+            return false;
+        }
+
+        foreach ($orders as $order) {
+            if (
+                (string) ($order['payment_status'] ?? 'Belum') !== 'Lunas'
+                || (string) ($order['status'] ?? '') !== 'Selesai'
+            ) {
+                return false;
+            }
+        }
+
+        $closedAt = ($closedAtIsoUtc !== null && trim($closedAtIsoUtc) !== '') ? $closedAtIsoUtc : gmdate('c');
+        $this->client->update(
+            'table_sessions',
+            [
+                'id' => 'eq.' . $sessionId,
+                'status' => 'eq.Aktif',
+            ],
+            [
+                'status' => 'Selesai',
+                'closed_at' => $closedAt,
+            ]
+        );
+
+        $table = $this->findById($tableId);
+        if ($table !== null && (string) ($table['status'] ?? '') !== 'Nonaktif') {
+            $otherActive = $this->client->select('table_sessions', [
+                'select' => 'id',
+                'table_id' => 'eq.' . $tableId,
+                'status' => 'eq.Aktif',
+                'limit' => '1',
+            ]);
+            if ($otherActive === []) {
+                $this->update($tableId, ['status' => 'Tersedia']);
+            }
+        }
+
+        return true;
+    }
+
     /** @param array<string, mixed> $row
      *  @return array<string, mixed>
      */

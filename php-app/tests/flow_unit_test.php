@@ -90,7 +90,9 @@ final class TestTableRepo implements TableRepositoryInterface
     /** @var array<int, array<string, mixed>> */
     public array $tables = [
         1 => ['id' => 1, 'table_code' => 'M03', 'label' => 'Meja 03', 'qr_token' => 'tok-m03-valid', 'status' => 'Tersedia', 'is_active' => true],
+        2 => ['id' => 2, 'table_code' => 'M04', 'label' => 'Meja 04', 'qr_token' => 'tok-m04-valid', 'status' => 'Tersedia', 'is_active' => true],
     ];
+    public ?TestOrderRepo $orderRepo = null;
     public function listTables(bool $onlyActive = false): array { return array_values($this->tables); }
     public function findById(int $id): ?array { return $this->tables[$id] ?? null; }
     public function findByCode(string $tableCode): ?array { return null; }
@@ -109,6 +111,46 @@ final class TestTableRepo implements TableRepositoryInterface
     }
     public function hasUnpaidOrders(int $tableId): bool { return false; }
     public function closeActiveSessions(int $tableId): void {}
+    public function closeSessionIfComplete(int $sessionId, ?string $closedAtIsoUtc = null): bool
+    {
+        if ($this->orderRepo === null || $sessionId <= 0 || !isset($this->orderRepo->sessions[$sessionId])) {
+            return false;
+        }
+        if (($this->orderRepo->sessions[$sessionId]['status'] ?? '') !== 'Aktif') {
+            return false;
+        }
+        $tableId = (int) ($this->orderRepo->sessions[$sessionId]['table_id'] ?? 0);
+        if ($tableId <= 0 || !isset($this->tables[$tableId])) {
+            return false;
+        }
+        $sessionOrders = array_values(array_filter(
+            $this->orderRepo->orders,
+            static fn (array $o): bool => (int) ($o['session_id'] ?? 0) === $sessionId
+        ));
+        if ($sessionOrders === []) {
+            return false;
+        }
+        foreach ($sessionOrders as $o) {
+            if (($o['payment_status'] ?? 'Belum') !== 'Lunas' || ($o['status'] ?? '') !== 'Selesai') {
+                return false;
+            }
+        }
+        $this->orderRepo->sessions[$sessionId]['status'] = 'Selesai';
+        $this->orderRepo->sessions[$sessionId]['closed_at'] = $closedAtIsoUtc ?? gmdate('c');
+        if (($this->tables[$tableId]['status'] ?? '') !== 'Nonaktif') {
+            $hasOtherActive = false;
+            foreach ($this->orderRepo->sessions as $s) {
+                if ((int) ($s['table_id'] ?? 0) === $tableId && ($s['status'] ?? '') === 'Aktif') {
+                    $hasOtherActive = true;
+                    break;
+                }
+            }
+            if (!$hasOtherActive) {
+                $this->tables[$tableId]['status'] = 'Tersedia';
+            }
+        }
+        return true;
+    }
 }
 
 final class TestOrderRepo implements OrderRepositoryInterface
@@ -228,6 +270,8 @@ final class TestPaymentRepo implements PaymentRepositoryInterface
     /** @var array<int, array<string, mixed>> */
     public array $payments = [];
     private int $seq = 1;
+    public ?TestOrderRepo $orderRepo = null;
+    public ?TestTableRepo $tableRepo = null;
     public function findByOrderId(int $orderId): ?array
     {
         foreach ($this->payments as $p) {
@@ -238,10 +282,20 @@ final class TestPaymentRepo implements PaymentRepositoryInterface
     public function findById(int $paymentId): ?array { return $this->payments[$paymentId] ?? null; }
     public function create(array $paymentData): ?array
     {
-        if ($this->findByOrderId((int) $paymentData['order_id']) !== null) return null;
+        $orderId = (int) $paymentData['order_id'];
+        if ($this->findByOrderId($orderId) !== null) return null;
         $id = $this->seq++;
         $row = array_merge($paymentData, ['id' => $id]);
         $this->payments[$id] = $row;
+        if ($this->orderRepo !== null && isset($this->orderRepo->orders[$orderId])) {
+            $this->orderRepo->orders[$orderId]['payment_status'] = 'Lunas';
+            if ($this->tableRepo !== null) {
+                $sessionId = (int) ($this->orderRepo->orders[$orderId]['session_id'] ?? 0);
+                if ($sessionId > 0) {
+                    $this->tableRepo->closeSessionIfComplete($sessionId, (string) ($paymentData['confirmed_at'] ?? gmdate('c')));
+                }
+            }
+        }
         return $row;
     }
     public function listPayments(int $limit = 100): array { return array_reverse(array_values($this->payments)); }
@@ -334,6 +388,9 @@ $tableRepo = new TestTableRepo();
 $orderRepo = new TestOrderRepo();
 $paymentRepo = new TestPaymentRepo();
 $notifRepo = new TestNotificationRepo();
+$tableRepo->orderRepo = $orderRepo;
+$paymentRepo->orderRepo = $orderRepo;
+$paymentRepo->tableRepo = $tableRepo;
 
 $orderSvc = new OrderService($catalogRepo, $tableRepo, $orderRepo, $notifRepo);
 $kitchenSvc = new KitchenService($orderRepo, $tableRepo, $notifRepo);
@@ -362,11 +419,16 @@ check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Diterima', 9, User::ROLE_D
 check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Diproses', 9, User::ROLE_DAPUR)['status'], 'Diterima -> Diproses');
 check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Siap', 9, User::ROLE_DAPUR)['status'], 'Diproses -> Siap');
 check(200, $kitchenSvc->advanceOrderStatus($orderId, 'Selesai', 9, User::ROLE_DAPUR)['status'], 'Siap -> Selesai');
+$firstSessionId = (int) $orderRepo->orders[$orderId]['session_id'];
+check('Aktif', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi tetap Aktif setelah Selesai sebelum Lunas');
+check('Aktif', $tableRepo->tables[1]['status'], 'Meja tetap Aktif setelah Selesai sebelum Lunas');
 
 // 4. Kasir mengonfirmasi pembayaran Tunai.
 $pay = $cashierSvc->confirmPayment($orderId, 'Tunai', 50000, 1, 'Kasir Satu', User::ROLE_KASIR);
 check(201, $pay['status'], 'Pembayaran Tunai berhasil');
 check(8000, $pay['data']['payment']['change_int'], 'Kembalian otomatis 8000');
+check('Selesai', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi otomatis Selesai setelah Lunas & Selesai');
+check('Tersedia', $tableRepo->tables[1]['status'], 'Meja otomatis Tersedia setelah Lunas & Selesai');
 
 // 5. Pembayaran ganda ditolak.
 check(409, $cashierSvc->confirmPayment($orderId, 'QRIS', null, 2, 'Admin Satu', User::ROLE_ADMIN, true)['status'], 'Pembayaran ganda ditolak 409');
@@ -446,6 +508,39 @@ $orderRepo->orders[9999] = [
 $bulkReport = $reportSvc->getSalesReport('daily');
 check(251, $bulkReport['data']['summary']['total_transactions'], 'Laporan menghitung seluruh 251 transaksi Lunas (>200)');
 check(42000 + 250000, $bulkReport['data']['summary']['total_revenue_int'], 'Pendapatan 251 transaksi Lunas akurat dan mengecualikan belum lunas');
+
+// 9. Uji penutupan sesi saat Lunas lebih dulu lalu dapur Selesai, filter session_id, dan meja Nonaktif.
+$m04Order = $orderSvc->createOrder('tok-m04-valid', [
+    ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
+]);
+$m04OrderId = (int) $m04Order['data']['id'];
+$m04SessionId = (int) $orderRepo->orders[$m04OrderId]['session_id'];
+// Order berbeda di meja yang sama tetapi session_id berbeda (tidak boleh menghalangi penutupan sesi aktif).
+$orderRepo->orders[8888] = [
+    'id' => 8888, 'order_no' => 'ORD-OTHER-SESS', 'trx_no' => 'TRX-OTHER-SESS',
+    'table_id' => 2, 'session_id' => 9999, 'status' => 'Diproses', 'payment_status' => 'Belum',
+    'total_int' => 14000, 'created_at' => gmdate('c'), 'updated_at' => gmdate('c'),
+];
+check(201, $cashierSvc->confirmPayment($m04OrderId, 'QRIS', null, 1, 'Kasir Satu', User::ROLE_KASIR, true)['status'], 'M04 dibayar lebih dulu sebelum selesai');
+check('Aktif', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 tetap Aktif saat masih Menunggu di dapur');
+$kitchenSvc->advanceOrderStatus($m04OrderId, 'Diterima', 9, User::ROLE_DAPUR);
+$kitchenSvc->advanceOrderStatus($m04OrderId, 'Diproses', 9, User::ROLE_DAPUR);
+$kitchenSvc->advanceOrderStatus($m04OrderId, 'Siap', 9, User::ROLE_DAPUR);
+$kitchenSvc->advanceOrderStatus($m04OrderId, 'Selesai', 9, User::ROLE_DAPUR);
+check('Selesai', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 otomatis Selesai lewat KitchenService walau sesi lain belum selesai');
+check('Tersedia', $tableRepo->tables[2]['status'], 'Meja M04 otomatis Tersedia');
+
+// Meja Nonaktif tidak boleh berubah status menjadi Tersedia.
+$nonaktifSession = $orderRepo->createTableSession(2);
+$nonaktifSessionId = (int) $nonaktifSession['id'];
+$tableRepo->tables[2]['status'] = 'Nonaktif';
+$orderRepo->orders[8889] = [
+    'id' => 8889, 'order_no' => 'ORD-NONAKTIF', 'trx_no' => 'TRX-NONAKTIF',
+    'table_id' => 2, 'session_id' => $nonaktifSessionId, 'status' => 'Selesai', 'payment_status' => 'Lunas',
+    'total_int' => 14000, 'created_at' => gmdate('c'), 'updated_at' => gmdate('c'),
+];
+check(true, $tableRepo->closeSessionIfComplete($nonaktifSessionId), 'Sesi meja Nonaktif tetap ditutup saat semua pesanan selesai & lunas');
+check('Nonaktif', $tableRepo->tables[2]['status'], 'Status meja Nonaktif tidak diubah menjadi Tersedia');
 
 echo "Seluruh pengujian unit/logika in-memory selesai dan lulus.\n";
 echo "CATATAN: Uji in-memory BUKAN uji multi-proses MySQL 8.0+ PDO / end-to-end database nyata.\n";

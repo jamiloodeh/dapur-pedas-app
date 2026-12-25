@@ -31,4 +31,10 @@ interface TableRepositoryInterface
     public function hasUnpaidOrders(int $tableId): bool;
 
     public function closeActiveSessions(int $tableId): void;
+
+    /**
+     * Menutup sesi meja aktif dan mengubah status meja menjadi Tersedia (kecuali Nonaktif)
+     * apabila seluruh pesanan pada session_id tersebut sudah Lunas dan Selesai.
+     */
+    public function closeSessionIfComplete(int $sessionId, ?string $closedAtIsoUtc = null): bool;
 }

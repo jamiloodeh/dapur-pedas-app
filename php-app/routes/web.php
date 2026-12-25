@@ -48,7 +48,7 @@ return static function (string $method, string $path, array $appConfig): never {
     $notificationRepository = new MySqlNotificationRepository($database);
 
     $settingsRepository = new MySqlSettingsRepository($database);
-    $paymentRepository = new MySqlPaymentRepository($database);
+    $paymentRepository = new MySqlPaymentRepository($database, $tableRepository);
 
     $adminService = new AdminService(
         catalog: $catalogRepository,

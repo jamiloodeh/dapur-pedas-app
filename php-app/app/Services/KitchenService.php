@@ -184,6 +184,13 @@ final class KitchenService
             ];
         }
 
+        if ($cleanTarget === 'Selesai') {
+            $sessionId = (int) ($updated['session_id'] ?? 0);
+            if ($sessionId > 0) {
+                $this->tables->closeSessionIfComplete($sessionId);
+            }
+        }
+
         $tableMap = $this->buildTableMap();
         $tableId = (int) ($updated['table_id'] ?? 0);
         $tableCode = (string) ($tableMap[$tableId]['table_code'] ?? '-');

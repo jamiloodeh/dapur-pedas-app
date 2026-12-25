@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Repositories\MySQL;
 
 use App\Repositories\Contracts\PaymentRepositoryInterface;
+use App\Repositories\Contracts\TableRepositoryInterface;
 use PDO;
 use PDOException;
 use RuntimeException;
@@ -29,6 +30,7 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
 
     public function __construct(
         private readonly Database $db,
+        private readonly TableRepositoryInterface $tables,
     ) {
     }
 
@@ -88,8 +90,19 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
             ? Database::toUtcSql($paymentData['confirmed_at'])
             : Database::nowUtcSql();
 
+        // Baca session_id sebelum transaksi agar urutan lock selalu table_sessions -> orders (bebas deadlock).
+        $metaStmt = $this->db->pdo()->prepare('SELECT session_id FROM orders WHERE id = :order_id LIMIT 1');
+        $metaStmt->bindValue(':order_id', $orderId, PDO::PARAM_INT);
+        $metaStmt->execute();
+        $metaRow = $metaStmt->fetch();
+        if (!is_array($metaRow)) {
+            throw new RuntimeException('Pesanan tidak ditemukan.');
+        }
+        $initialSessionId = (int) ($metaRow['session_id'] ?? 0);
+
         return $this->db->transaction(function (PDO $pdo) use (
             $orderId,
+            $initialSessionId,
             $method,
             $totalInt,
             $cashReceivedInt,
@@ -97,8 +110,14 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
             $confirmedByUserId,
             $confirmedAtSql
         ): ?array {
+            if ($initialSessionId > 0) {
+                $sessionLockStmt = $pdo->prepare('SELECT id FROM table_sessions WHERE id = :session_id FOR UPDATE');
+                $sessionLockStmt->bindValue(':session_id', $initialSessionId, PDO::PARAM_INT);
+                $sessionLockStmt->execute();
+            }
+
             // Kunci baris pesanan agar permintaan pembayaran paralel berjalan berurutan.
-            $lockStmt = $pdo->prepare('SELECT id, table_id, payment_status FROM orders WHERE id = :order_id FOR UPDATE');
+            $lockStmt = $pdo->prepare('SELECT id, table_id, session_id, payment_status FROM orders WHERE id = :order_id FOR UPDATE');
             $lockStmt->bindValue(':order_id', $orderId, PDO::PARAM_INT);
             $lockStmt->execute();
             $orderRow = $lockStmt->fetch();
@@ -111,7 +130,7 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
                 return null;
             }
 
-            $tableId = (int) ($orderRow['table_id'] ?? 0);
+            $actualSessionId = (int) ($orderRow['session_id'] ?? $initialSessionId);
 
             $insertStmt = $pdo->prepare(
                 'INSERT INTO ' . self::TABLE
@@ -153,47 +172,9 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
                 throw new RuntimeException('Gagal mengunci status pembayaran pesanan.');
             }
 
-            // Jika seluruh pesanan di meja ini sudah Lunas dan Selesai,
-            // tutup sesi meja aktif dan ubah status meja menjadi Tersedia secara atomik.
-            if ($tableId > 0) {
-                $tableLockStmt = $pdo->prepare('SELECT id, status FROM dining_tables WHERE id = :table_id FOR UPDATE');
-                $tableLockStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
-                $tableLockStmt->execute();
-                $tableRow = $tableLockStmt->fetch();
-
-                if (is_array($tableRow) && (string) ($tableRow['status'] ?? '') !== 'Nonaktif') {
-                    $pendingStmt = $pdo->prepare(
-                        'SELECT 1 FROM orders '
-                        . 'WHERE table_id = :table_id AND (payment_status <> :paid OR status <> :finished) '
-                        . 'LIMIT 1 FOR UPDATE'
-                    );
-                    $pendingStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
-                    $pendingStmt->bindValue(':paid', 'Lunas', PDO::PARAM_STR);
-                    $pendingStmt->bindValue(':finished', 'Selesai', PDO::PARAM_STR);
-                    $pendingStmt->execute();
-
-                    if ($pendingStmt->fetchColumn() === false) {
-                        $closeSessionStmt = $pdo->prepare(
-                            'UPDATE table_sessions SET status = :session_done, closed_at = :closed_at '
-                            . 'WHERE table_id = :table_id AND status = :session_active'
-                        );
-                        $closeSessionStmt->bindValue(':session_done', 'Selesai', PDO::PARAM_STR);
-                        $closeSessionStmt->bindValue(':closed_at', $confirmedAtSql, PDO::PARAM_STR);
-                        $closeSessionStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
-                        $closeSessionStmt->bindValue(':session_active', 'Aktif', PDO::PARAM_STR);
-                        $closeSessionStmt->execute();
-
-                        $freeTableStmt = $pdo->prepare(
-                            'UPDATE dining_tables SET status = :available, updated_at = :updated_at '
-                            . 'WHERE id = :table_id AND status <> :inactive'
-                        );
-                        $freeTableStmt->bindValue(':available', 'Tersedia', PDO::PARAM_STR);
-                        $freeTableStmt->bindValue(':updated_at', $confirmedAtSql, PDO::PARAM_STR);
-                        $freeTableStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
-                        $freeTableStmt->bindValue(':inactive', 'Nonaktif', PDO::PARAM_STR);
-                        $freeTableStmt->execute();
-                    }
-                }
+            // Tutup sesi meja aktif secara atomik bila semua pesanan pada session_id ini sudah Lunas dan Selesai.
+            if ($actualSessionId > 0) {
+                $this->tables->closeSessionIfComplete($actualSessionId, $confirmedAtSql);
             }
 
             $readStmt = $pdo->prepare(

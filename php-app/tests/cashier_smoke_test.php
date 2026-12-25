@@ -119,6 +119,7 @@ final class InMemoryTableRepo implements TableRepositoryInterface
     public function update(int $id, array $data): array { return []; }
     public function hasUnpaidOrders(int $tableId): bool { return false; }
     public function closeActiveSessions(int $tableId): void {}
+    public function closeSessionIfComplete(int $sessionId, ?string $closedAtIsoUtc = null): bool { return false; }
 }
 
 final class InMemorySettingsRepo implements SettingsRepositoryInterface
