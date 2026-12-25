@@ -47,7 +47,7 @@ $safeQr = Security::e($initialQrToken ?? '');
       Tandai semua
     </button>
   </div>
-  <div id="notifList" style="display:flex;flex-direction:column;gap:8px"></div>
+  <div id="notifList" class="notif-list-inner"></div>
 </div>
 
 <main style="max-width: 1040px; margin: 0 auto; padding: 16px 16px 120px; display: flex; flex-direction: column; gap: 16px">
@@ -239,6 +239,7 @@ $safeQr = Security::e($initialQrToken ?? '');
         class: 'thumb',
         src: menu.image_path,
         alt: menu.name,
+        loading: 'lazy',
       });
     }
     return el('div', {
@@ -246,6 +247,71 @@ $safeQr = Security::e($initialQrToken ?? '');
       role: 'img',
       'aria-label': 'Foto ' + (menu ? menu.name : 'menu') + ' belum tersedia',
     }, [svgEl(iconPath(menu ? menu.category_name : 'Semua'))]);
+  }
+
+  function svgNode(tag, attrs, children) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var node = document.createElementNS(ns, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        node.setAttribute(k, String(attrs[k]));
+      });
+    }
+    if (children) {
+      children.forEach(function (c) { node.appendChild(c); });
+    }
+    return node;
+  }
+
+  function makeFullArt(menu) {
+    var rawCat = String((menu && menu.category_name) || '');
+    var lower = rawCat.toLowerCase();
+    var catCls = lower === 'camilan' ? 'Camilan' : (lower === 'minuman' ? 'Minuman' : (lower === 'mi' ? 'Mi' : 'Default'));
+    var wrap = el('div', { class: 'full ' + catCls, 'aria-hidden': 'true' });
+
+    if (menu && menu.image_path) {
+      wrap.appendChild(el('img', {
+        class: 'full-img',
+        src: menu.image_path,
+        alt: '',
+        loading: 'lazy',
+      }));
+      return wrap;
+    }
+
+    if (catCls === 'Camilan') {
+      wrap.appendChild(svgNode('svg', { viewBox: '0 0 312 270' }, [
+        svgNode('circle', { cx: 125, cy: 115, r: 68, fill: '#e0a458' }),
+        svgNode('g', { fill: '#5b341c' }, [
+          svgNode('circle', { cx: 105, cy: 90, r: 9 }),
+          svgNode('circle', { cx: 140, cy: 105, r: 11 }),
+          svgNode('circle', { cx: 112, cy: 138, r: 10 }),
+        ]),
+        svgNode('circle', { cx: 205, cy: 145, r: 46, fill: '#f0c27a' }),
+        svgNode('g', { fill: '#5b341c' }, [
+          svgNode('circle', { cx: 195, cy: 135, r: 7 }),
+          svgNode('circle', { cx: 220, cy: 158, r: 8 }),
+        ]),
+      ]));
+    } else if (catCls === 'Minuman') {
+      wrap.appendChild(svgNode('svg', { viewBox: '0 0 312 270' }, [
+        svgNode('path', { d: 'M172 70L196 18', stroke: '#E6008D', 'stroke-width': 10, 'stroke-linecap': 'round' }),
+        svgNode('path', { d: 'M100 62h112l-16 140h-80z', fill: '#eafcff' }),
+        svgNode('path', { d: 'M108 95h96l-12 100h-72z', fill: '#f59e0b' }),
+        svgNode('g', { fill: '#ffffff', opacity: '0.6' }, [
+          svgNode('rect', { x: 125, y: 108, width: 30, height: 30, rx: 6 }),
+          svgNode('rect', { x: 162, y: 135, width: 26, height: 26, rx: 6 }),
+        ]),
+      ]));
+    } else {
+      wrap.appendChild(svgNode('svg', { viewBox: '0 0 312 270' }, [
+        svgNode('circle', { cx: 156, cy: 115, r: 92, fill: '#f3ead8' }),
+        svgNode('circle', { cx: 156, cy: 115, r: 72, fill: '#9c2f17' }),
+        svgNode('path', { d: 'M106 105q20-30 45 0t55-5M100 130q28-25 55 0t55 0', fill: 'none', stroke: '#f2c14e', 'stroke-width': 7, 'stroke-linecap': 'round' }),
+      ]));
+    }
+
+    return wrap;
   }
 
   function renderHeaderAndNotifs() {
@@ -397,6 +463,7 @@ $safeQr = Security::e($initialQrToken ?? '');
     filtered.forEach(function (m) {
       var unavailable = !m.is_available;
       grid.appendChild(el('article', { class: 'c a food', style: 'display: flex; flex-direction: column; gap: 8px' }, [
+        makeFullArt(m),
         makeThumb(m),
         el('strong', { text: m.name }),
         el('div', { class: 'm', text: m.description || '' }),

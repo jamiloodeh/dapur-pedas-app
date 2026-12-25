@@ -39,3 +39,32 @@ body{margin:0}
 .grid.view-card{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.grid.view-list{grid-template-columns:minmax(0,1fr);gap:8px}
 .view-list>.c{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px}.view-list>.c>strong{min-width:130px}.view-list>.c>.sub{flex:1;min-width:170px}.view-list>.c>.row{margin-left:auto}.view-list>.c .thumb{width:72px}.view-list [role=img][aria-label^=QR]{zoom:.5}
 .menu.view-card{grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px}.menu.view-card>.c{padding:10px}.menu.view-list{grid-template-columns:minmax(0,1fr);gap:8px}.menu.view-list>.c{display:grid!important;grid-template-columns:88px minmax(0,1fr);column-gap:12px;align-content:start;padding:10px}.menu.view-list .thumb{grid-row:span 3}.menu{display:grid}
+/* Revisi Desain Main.dc.html: full-bleed dark gradient card view */
+.full{display:none}.menu.view-card>.c .thumb{display:none}
+.menu.view-card>.c{position:relative;isolation:isolate;overflow:hidden;height:264px;box-sizing:border-box;justify-content:flex-end;padding:12px;gap:4px!important;border:0;border-radius:18px;background:#171923;color:#fff}
+.menu.view-card .full{display:block;position:absolute;inset:0;z-index:-1}
+.full svg{width:100%;height:66%;display:block}
+.full img.full-img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}
+.full.Mi{background:#b4532a}.full.Camilan{background:#7c4a1e}.full.Minuman{background:#0a7f91}.full.Default{background:#b4532a}
+.full::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(23,25,35,0) 30%,rgba(23,25,35,.96) 68%)}
+.menu.view-card>.c .m{color:#d9dbe4;font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.menu.view-card>.c>strong{font-size:15px;line-height:1.3;color:#fff}
+.menu.view-card>.c .row strong{color:#fff!important}
+.menu.view-card>.c .row{gap:6px;flex-wrap:nowrap}
+.menu.view-card>.c .b{margin-left:auto}
+.menu.view-card>.c .b.p{flex:none}
+@media(min-width:600px){.menu.view-card{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))!important}}
+/* Revisi Desain: sembunyikan scrollbar chips */
+.chips{scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+/* Revisi Desain: popover notifikasi ringkas */
+.app .np{top:60px;width:min(280px,calc(100vw - 24px));max-height:min(300px,60vh);padding:8px;gap:0;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.app .np>.row{flex-wrap:nowrap;padding:0 2px 4px;font-size:13px}
+.app .np .b{min-height:30px;padding:0 8px;font-size:12px}
+.app .np .c{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;row-gap:1px;flex:none;padding:6px 2px;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none;font-size:13px}
+.app .np .c>span{grid-column:1;font-size:11px!important}
+.app .np .c>strong{grid-column:1}
+.app .np .c>.b{grid-column:2;grid-row:1/span 2;align-self:center;width:30px;min-width:30px;border:0;background:transparent}
+.app .np .b::after{display:none}
+@media(pointer:coarse){.app .np .b{min-height:40px}.app .np .c>.b{width:40px;min-width:40px}}
+.notif-list-inner{display:flex;flex-direction:column;gap:0}
+

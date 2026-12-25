@@ -60,7 +60,20 @@
     confirmBusy: false,
     previewObjectUrl: null,
     restaurantName: document.body.getAttribute('data-restaurant') || 'Dapur Pedas',
+    sidebarCollapsed: false,
+    notifPopoverOpen: false,
+    svgGradSeq: 0,
+    viewModes: {
+      menus: 'card',
+      categories: 'card',
+      spice: 'card',
+      addons: 'card',
+      tables: 'card',
+      staff: 'card',
+    },
   };
+
+  var VIEW_SCOPES = ['menus', 'categories', 'spice', 'addons', 'tables', 'staff'];
 
   // Elements
   var bodyEl = document.body;
@@ -68,17 +81,24 @@
   var navScrimEl = document.getElementById('nav-scrim');
   var openNavBtn = document.getElementById('open-nav-btn');
   var closeNavBtn = document.getElementById('close-nav-btn');
+  var collapseNavBtn = document.getElementById('collapse-nav-btn');
+  var collapseNavLabelEl = document.getElementById('collapse-nav-label');
   var sidebarBrandNameEl = document.getElementById('sidebar-brand-name');
   var sidebarUserNameEl = document.getElementById('sidebar-user-name');
   var pageTitleEl = document.getElementById('page-title');
   var lastUpdatedEl = document.getElementById('last-updated');
   var refreshBtn = document.getElementById('refresh-btn');
   var bellBtn = document.getElementById('bell-btn');
+  var notifPopoverEl = document.getElementById('notif-popover');
+  var npListEl = document.getElementById('np-list');
+  var npMarkAllBtn = document.getElementById('np-mark-all-btn');
+  var npViewAllBtn = document.getElementById('np-view-all-btn');
   var themeBtn = document.getElementById('theme-btn');
   var logoutBtn = document.getElementById('logout-btn');
   var logoutLabelEl = document.getElementById('logout-label');
   var navNotifBadge = document.getElementById('nav-notif-badge');
   var headerNotifBadge = document.getElementById('header-notif-badge');
+  var viewToggleBtns = Array.prototype.slice.call(document.querySelectorAll('[data-view-scope]'));
 
   var globalAlertEl = document.getElementById('global-alert');
   var globalAlertTextEl = document.getElementById('global-alert-text');
@@ -238,6 +258,289 @@
     path.setAttribute('d', pathData);
     svg.appendChild(path);
     return svg;
+  }
+
+  function createSvgEl(tag, attrs, children) {
+    var el = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (attrs[k] !== undefined && attrs[k] !== null) {
+          el.setAttribute(k, String(attrs[k]));
+        }
+      });
+    }
+    if (Array.isArray(children)) {
+      children.forEach(function (child) {
+        if (child) el.appendChild(child);
+      });
+    }
+    return el;
+  }
+
+  function createRkIcon(pathData) {
+    return createSvgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', class: 'rk-ic' }, [
+      createSvgEl('path', { d: pathData }),
+    ]);
+  }
+
+  function classifyMenuArt(menu) {
+    var hay = (String((menu && menu.name) || '') + ' ' + categoryNameById(menu && menu.category_id)).toLowerCase();
+    if (/es|teh|kopi|minum|jus|lemon|jeruk|soda|matcha|cokelat|drink|milk/.test(hay)) return 'drink';
+    if (/camil|snack|dimsum|pangsit|udang|keju|kentang|lumpia|risol|siomay|kue|roti/.test(hay)) return 'snack';
+    return 'mi';
+  }
+
+  function classifyCategoryArt(cat) {
+    var hay = String((cat && cat.name) || '').toLowerCase();
+    if (/minum|es|kopi|teh|jus|drink/.test(hay)) return 'drink';
+    if (/camil|snack|goreng|dimsum|kudapan|side/.test(hay)) return 'snack';
+    return 'cmi';
+  }
+
+  function classifyAddonArt(addon) {
+    var hay = String((addon && addon.name) || '').toLowerCase();
+    if (/telur|egg|mata sapi/.test(hay)) return 'telur';
+    if (/pangsit|dumpling|kerupuk|siomay|bakso/.test(hay)) return 'pangsit';
+    return 'snack';
+  }
+
+  function rkBgClassForArt(art) {
+    if (art === 'mi') return 'rk-bg-mi';
+    if (art === 'cmi') return 'rk-bg-cmi';
+    if (art === 'snack') return 'rk-bg-snack';
+    if (art === 'drink') return 'rk-bg-drink';
+    if (art === 'telur') return 'rk-bg-telur';
+    if (art === 'pangsit') return 'rk-bg-pangsit';
+    return 'rk-bg-cmi';
+  }
+
+  function rkBgClassForRole(role) {
+    if (role === 'Admin') return 'rk-bg-role-admin';
+    if (role === 'Dapur') return 'rk-bg-role-dapur';
+    return 'rk-bg-role-kasir';
+  }
+
+  function nextSvgGradId(prefix) {
+    state.svgGradSeq += 1;
+    return prefix + '-' + String(state.svgGradSeq);
+  }
+
+  function buildRkArtwork(art, label) {
+    var frag = document.createDocumentFragment();
+    if (art === 'mi') {
+      var gMi = nextSvgGradId('rk-g-mi');
+      frag.appendChild(createSvgEl('svg', {
+        class: 'rk-af',
+        preserveAspectRatio: 'xMidYMin slice',
+        viewBox: '0 0 488 650',
+        role: 'img',
+        'aria-label': label || 'Ilustrasi semangkuk mi pedas',
+      }, [
+        createSvgEl('defs', {}, [
+          createSvgEl('linearGradient', { id: gMi, x1: '0', y1: '0', x2: '0', y2: '1' }, [
+            createSvgEl('stop', { offset: '0.48', 'stop-color': '#1c0f08', 'stop-opacity': '0' }),
+            createSvgEl('stop', { offset: '0.72', 'stop-color': '#1c0f08', 'stop-opacity': '0.95' }),
+          ]),
+        ]),
+        createSvgEl('rect', { width: '488', height: '650', fill: '#b4532a' }),
+        createSvgEl('circle', { cx: '244', cy: '230', r: '175', fill: '#f3ead8' }),
+        createSvgEl('circle', { cx: '244', cy: '230', r: '142', fill: '#9c2f17' }),
+        createSvgEl('g', { fill: 'none', stroke: '#f2c14e', 'stroke-width': '9', 'stroke-linecap': 'round' }, [
+          createSvgEl('path', { d: 'M140 210q40-60 90 0t100-10M130 250q50-50 105 0t120 0M165 295q40-40 85 0t80-10M170 165q35-35 75 0t70 0' }),
+        ]),
+        createSvgEl('g', { fill: '#7a4a28' }, [
+          createSvgEl('circle', { cx: '220', cy: '225', r: '18' }),
+          createSvgEl('circle', { cx: '248', cy: '212', r: '15' }),
+          createSvgEl('circle', { cx: '250', cy: '240', r: '17' }),
+        ]),
+        createSvgEl('g', { fill: '#4f8a3a' }, [
+          createSvgEl('circle', { cx: '305', cy: '180', r: '14' }),
+          createSvgEl('circle', { cx: '325', cy: '200', r: '11' }),
+        ]),
+        createSvgEl('g', { stroke: '#e0321c', 'stroke-width': '10', 'stroke-linecap': 'round' }, [
+          createSvgEl('path', { d: 'M170 250l28 14M300 265l24-18' }),
+        ]),
+        createSvgEl('rect', { width: '488', height: '650', fill: 'url(#' + gMi + ')' }),
+      ]));
+      return frag;
+    }
+
+    if (art === 'cmi') {
+      frag.appendChild(createSvgEl('svg', { class: 'rk-ac', viewBox: '0 0 312 270', role: 'img', 'aria-label': label || 'Ilustrasi Mi' }, [
+        createSvgEl('circle', { cx: '156', cy: '115', r: '92', fill: '#f3ead8' }),
+        createSvgEl('circle', { cx: '156', cy: '115', r: '72', fill: '#9c2f17' }),
+        createSvgEl('path', { d: 'M106 105q20-30 45 0t55-5M100 130q28-25 55 0t55 0', fill: 'none', stroke: '#f2c14e', 'stroke-width': '7', 'stroke-linecap': 'round' }),
+      ]));
+      frag.appendChild(createEl('div', 'rk-fade'));
+      return frag;
+    }
+
+    if (art === 'snack') {
+      frag.appendChild(createSvgEl('svg', { class: 'rk-ac', viewBox: '0 0 312 270', role: 'img', 'aria-label': label || 'Ilustrasi Camilan' }, [
+        createSvgEl('circle', { cx: '125', cy: '115', r: '68', fill: '#e0a458' }),
+        createSvgEl('g', { fill: '#5b341c' }, [
+          createSvgEl('circle', { cx: '105', cy: '90', r: '9' }),
+          createSvgEl('circle', { cx: '140', cy: '105', r: '11' }),
+          createSvgEl('circle', { cx: '112', cy: '138', r: '10' }),
+        ]),
+        createSvgEl('circle', { cx: '205', cy: '145', r: '46', fill: '#f0c27a' }),
+        createSvgEl('g', { fill: '#5b341c' }, [
+          createSvgEl('circle', { cx: '195', cy: '135', r: '7' }),
+          createSvgEl('circle', { cx: '220', cy: '158', r: '8' }),
+        ]),
+      ]));
+      frag.appendChild(createEl('div', 'rk-fade'));
+      return frag;
+    }
+
+    if (art === 'drink') {
+      frag.appendChild(createSvgEl('svg', { class: 'rk-ac', viewBox: '0 0 312 270', role: 'img', 'aria-label': label || 'Ilustrasi Minuman' }, [
+        createSvgEl('path', { d: 'M172 70L196 18', stroke: '#E6008D', 'stroke-width': '10', 'stroke-linecap': 'round' }),
+        createSvgEl('path', { d: 'M100 62h112l-16 140h-80z', fill: '#eafcff' }),
+        createSvgEl('path', { d: 'M108 95h96l-12 100h-72z', fill: '#f59e0b' }),
+        createSvgEl('g', { fill: '#ffffff', opacity: '0.6' }, [
+          createSvgEl('rect', { x: '125', y: '108', width: '30', height: '30', rx: '6' }),
+          createSvgEl('rect', { x: '162', y: '135', width: '26', height: '26', rx: '6' }),
+        ]),
+      ]));
+      frag.appendChild(createEl('div', 'rk-fade'));
+      return frag;
+    }
+
+    if (art === 'telur') {
+      var gEgg = nextSvgGradId('rk-g-egg');
+      frag.appendChild(createSvgEl('svg', {
+        class: 'rk-af',
+        preserveAspectRatio: 'xMidYMin slice',
+        viewBox: '0 0 488 650',
+        role: 'img',
+        'aria-label': label || 'Ilustrasi Telur',
+      }, [
+        createSvgEl('defs', {}, [
+          createSvgEl('linearGradient', { id: gEgg, x1: '0', y1: '0', x2: '0', y2: '1' }, [
+            createSvgEl('stop', { offset: '0.48', 'stop-color': '#171923', 'stop-opacity': '0' }),
+            createSvgEl('stop', { offset: '0.72', 'stop-color': '#171923' }),
+          ]),
+        ]),
+        createSvgEl('circle', { cx: '244', cy: '230', r: '175', fill: '#f3ead8' }),
+        createSvgEl('ellipse', { cx: '244', cy: '230', rx: '120', ry: '135', fill: '#ffffff' }),
+        createSvgEl('circle', { cx: '244', cy: '240', r: '62', fill: '#f5a524' }),
+        createSvgEl('rect', { width: '488', height: '650', fill: 'url(#' + gEgg + ')' }),
+      ]));
+      return frag;
+    }
+
+    if (art === 'pangsit') {
+      var gPg = nextSvgGradId('rk-g-pg');
+      frag.appendChild(createSvgEl('svg', {
+        class: 'rk-af',
+        preserveAspectRatio: 'xMidYMin slice',
+        viewBox: '0 0 488 650',
+        role: 'img',
+        'aria-label': label || 'Ilustrasi Pangsit',
+      }, [
+        createSvgEl('defs', {}, [
+          createSvgEl('linearGradient', { id: gPg, x1: '0', y1: '0', x2: '0', y2: '1' }, [
+            createSvgEl('stop', { offset: '0.48', 'stop-color': '#171923', 'stop-opacity': '0' }),
+            createSvgEl('stop', { offset: '0.72', 'stop-color': '#171923' }),
+          ]),
+        ]),
+        createSvgEl('circle', { cx: '244', cy: '230', r: '175', fill: '#f3ead8' }),
+        createSvgEl('g', { fill: '#e9b45f' }, [
+          createSvgEl('path', { d: 'M140 250q20-120 120-60q-30 90-120 60z' }),
+          createSvgEl('path', { d: 'M225 175q110-40 130 70q-90 50-130-70z' }),
+          createSvgEl('path', { d: 'M190 305q50-100 130-25q-50 70-130 25z' }),
+        ]),
+        createSvgEl('rect', { width: '488', height: '650', fill: 'url(#' + gPg + ')' }),
+      ]));
+      return frag;
+    }
+
+    if (art === 'person') {
+      frag.appendChild(createSvgEl('svg', { class: 'rk-ap', viewBox: '0 0 488 440', 'aria-hidden': 'true' }, [
+        createSvgEl('circle', { cx: '244', cy: '230', r: '150', fill: 'rgba(255,255,255,0.14)' }),
+        createSvgEl('circle', { cx: '244', cy: '185', r: '55', fill: '#F5F7F9' }),
+        createSvgEl('path', { d: 'M150 340a94 90 0 0 1 188 0z', fill: '#F5F7F9' }),
+      ]));
+      frag.appendChild(createEl('div', 'rk-fade rk-fade-p'));
+      return frag;
+    }
+
+    return frag;
+  }
+
+  function buildRkBadge(variant, label) {
+    var badge = createEl('div', 'rk-badge ' + variant);
+    badge.appendChild(document.createElement('i'));
+    badge.appendChild(createEl('span', '', label));
+    return badge;
+  }
+
+  function buildRkEditBtn(ariaLabel, onClick) {
+    var btn = createEl('button', 'rk-ed');
+    btn.type = 'button';
+    btn.setAttribute('aria-label', ariaLabel);
+    btn.setAttribute('title', 'Edit');
+    btn.appendChild(createRkIcon('M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3'));
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function buildRkToggleBtn(isActive, entityTitle, onClick, useCyan) {
+    var actionText = isActive ? 'Nonaktifkan' : 'Aktifkan';
+    var btn = createEl('button', 'rk-tg');
+    btn.type = 'button';
+    btn.setAttribute('aria-label', actionText + ' ' + entityTitle);
+    btn.setAttribute('title', actionText);
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    var trackCls = 'rk-track' + (isActive ? (useCyan ? ' is-on-cyan' : ' is-on') : '');
+    var track = createEl('span', trackCls);
+    track.appendChild(document.createElement('span'));
+    btn.appendChild(track);
+    btn.appendChild(createEl('span', '', isActive ? 'Aktif' : 'Nonaktif'));
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function buildRkIconBtn(extraCls, iconPath, ariaLabel, onClick) {
+    var btn = createEl('button', 'rk-dl' + (extraCls ? ' ' + extraCls : ''));
+    btn.type = 'button';
+    btn.setAttribute('aria-label', ariaLabel);
+    btn.setAttribute('title', ariaLabel);
+    btn.appendChild(createRkIcon(iconPath));
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function buildRkFlameRow(spice, index) {
+    var raw = Number(spice && spice.sort_order);
+    var text = String((spice && spice.name) || '');
+    var m = text.match(/(\d+)/);
+    var lit = m ? Number(m[1]) : (Number.isFinite(raw) ? raw : index);
+    lit = Math.max(0, Math.min(4, Math.round(lit)));
+    var wrap = createEl('div', 'rk-mid rk-fl');
+    wrap.setAttribute('role', 'img');
+    wrap.setAttribute('aria-label', 'Tingkat pedas ' + lit + ' dari 4');
+    for (var i = 0; i < 4; i++) {
+      var active = i < lit;
+      wrap.appendChild(createSvgEl('svg', {
+        viewBox: '0 0 24 24',
+        fill: active ? '#f59e0b' : 'none',
+        stroke: active ? '#fef08a' : 'rgba(255,255,255,0.45)',
+        'stroke-width': '1.8',
+      }, [
+        createSvgEl('path', { d: 'M12 3c1 4 7 6 7 11a7 7 0 0 1-14 0c0-3 1-5 3-7 0 2 1 3 2 3 1-2 1-4 2-7z' }),
+      ]));
+    }
+    return wrap;
+  }
+
+  function spiceBgClass(spice, index) {
+    var text = String((spice && spice.name) || '');
+    var m = text.match(/(\d+)/);
+    var lv = m ? Number(m[1]) : index;
+    lv = Math.max(0, Math.min(4, Math.round(lv)));
+    return 'rk-bg-lv-' + String(lv);
   }
 
   function clearNode(node) {
@@ -457,6 +760,91 @@
     }
   }
 
+  // Sidebar collapse & View modes
+  function initSidebarCollapse() {
+    var saved = false;
+    try {
+      saved = window.localStorage.getItem('admin_sidebar_collapsed') === '1';
+    } catch (_e) {
+      saved = false;
+    }
+    tabButtons.forEach(function (btn) {
+      var labelEl = btn.querySelector('.nav-label');
+      if (labelEl && !btn.getAttribute('data-tip')) {
+        btn.setAttribute('data-tip', (labelEl.textContent || '').trim());
+      }
+    });
+    if (logoutBtn && !logoutBtn.getAttribute('data-tip')) {
+      logoutBtn.setAttribute('data-tip', 'Keluar');
+    }
+    applySidebarCollapse(saved);
+  }
+
+  function applySidebarCollapse(collapsed) {
+    state.sidebarCollapsed = Boolean(collapsed);
+    bodyEl.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+    if (collapseNavBtn) {
+      var tip = state.sidebarCollapsed ? 'Perluas menu' : 'Perkecil menu';
+      collapseNavBtn.setAttribute('aria-expanded', state.sidebarCollapsed ? 'false' : 'true');
+      collapseNavBtn.setAttribute('aria-label', tip);
+      collapseNavBtn.setAttribute('data-tip', tip);
+      if (collapseNavLabelEl) collapseNavLabelEl.textContent = tip;
+    }
+    try {
+      window.localStorage.setItem('admin_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0');
+    } catch (_e) {
+      // Abaikan jika penyimpanan browser diblokir.
+    }
+  }
+
+  function initViewModes() {
+    VIEW_SCOPES.forEach(function (scope) {
+      try {
+        var saved = window.localStorage.getItem('admin_view_' + scope);
+        if (saved === 'card' || saved === 'list') {
+          state.viewModes[scope] = saved;
+        }
+      } catch (_e) {
+        // Abaikan jika penyimpanan browser diblokir.
+      }
+    });
+    applyViewModeButtons();
+  }
+
+  function applyViewModeButtons() {
+    viewToggleBtns.forEach(function (btn) {
+      var scope = btn.getAttribute('data-view-scope');
+      var mode = btn.getAttribute('data-view-mode');
+      var active = state.viewModes[scope] === mode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function setViewMode(scope, mode) {
+    if (VIEW_SCOPES.indexOf(scope) === -1 || (mode !== 'card' && mode !== 'list')) return;
+    state.viewModes[scope] = mode;
+    try {
+      window.localStorage.setItem('admin_view_' + scope, mode);
+    } catch (_e) {
+      // Abaikan jika penyimpanan browser diblokir.
+    }
+    applyViewModeButtons();
+    if (scope === 'menus') renderMenus();
+    else if (scope === 'categories') renderCategories();
+    else if (scope === 'spice') renderSpiceLevels();
+    else if (scope === 'addons') renderAddons();
+    else if (scope === 'tables') renderTables();
+    else if (scope === 'staff') renderStaff();
+  }
+
+  function setGridModeClass(gridEl, scope) {
+    if (!gridEl) return false;
+    var isList = state.viewModes[scope] === 'list';
+    gridEl.classList.toggle('is-list', isList);
+    return isList;
+  }
+
   // Navigation & Drawers
   function openNavDrawer() {
     sidebarEl.classList.add('is-open');
@@ -470,6 +858,27 @@
     openNavBtn.setAttribute('aria-expanded', 'false');
   }
 
+  function closeNotifPopover() {
+    if (!notifPopoverEl) return;
+    state.notifPopoverOpen = false;
+    notifPopoverEl.hidden = true;
+    bellBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleNotifPopover() {
+    if (!notifPopoverEl) {
+      switchTab('notifications');
+      return;
+    }
+    state.notifPopoverOpen = !state.notifPopoverOpen;
+    notifPopoverEl.hidden = !state.notifPopoverOpen;
+    bellBtn.setAttribute('aria-expanded', state.notifPopoverOpen ? 'true' : 'false');
+    if (state.notifPopoverOpen) {
+      renderNotifPopover();
+      fetchNotifications(true);
+    }
+  }
+
   function syncDrawerScrim() {
     drawerScrimEl.hidden = formDrawerEl.hidden && qrPrintDrawerEl.hidden;
   }
@@ -478,6 +887,7 @@
     if (!TAB_TITLES[tab]) return;
     state.activeTab = tab;
     closeNavDrawer();
+    closeNotifPopover();
     hideError();
 
     tabButtons.forEach(function (btn) {
@@ -647,19 +1057,52 @@
     });
   }
 
-  // Notifications Badge
+  // Notifications Badge & Popover
   function updateNotifBadges(unreadCount) {
     var count = Math.max(0, Number(unreadCount || 0));
     [navNotifBadge, headerNotifBadge].forEach(function (badge) {
       badge.textContent = String(count);
       badge.hidden = count === 0;
     });
+    var actualUnread = state.notifications.reduce(function (acc, n) {
+      return acc + (n && !n.is_read ? 1 : 0);
+    }, 0);
     if (markAllReadBtn) {
-      var actualUnread = state.notifications.reduce(function (acc, n) {
-        return acc + (n && !n.is_read ? 1 : 0);
-      }, 0);
       markAllReadBtn.disabled = actualUnread === 0 || state.markingAll;
     }
+    if (npMarkAllBtn) {
+      npMarkAllBtn.disabled = actualUnread === 0 || state.markingAll;
+    }
+  }
+
+  function renderNotifPopover() {
+    if (!npListEl) return;
+    clearNode(npListEl);
+    var items = state.notifications.slice(0, 8);
+    if (items.length === 0) {
+      npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      return;
+    }
+    items.forEach(function (notif) {
+      var id = Number(notif.id || 0);
+      var isRead = Boolean(notif.is_read);
+      var isBusy = state.inFlightNotifs.has(id);
+      var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
+      row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
+      row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
+
+      var checkBtn = createEl('button', 'np-item-btn');
+      checkBtn.type = 'button';
+      checkBtn.disabled = isRead || isBusy;
+      checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+      checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+      checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+      checkBtn.addEventListener('click', function () {
+        markNotificationRead(id);
+      });
+      row.appendChild(checkBtn);
+      npListEl.appendChild(row);
+    });
   }
 
   // ================= FETCH & RENDER: DASHBOARD =================
@@ -875,6 +1318,7 @@
 
   function renderMenus() {
     clearNode(menusGridEl);
+    var isList = setGridModeClass(menusGridEl, 'menus');
     var q = state.menuSearch.trim().toLowerCase();
     var filtered = state.catalog.menus.filter(function (m) {
       if (state.menuCategoryFilter && String(m.category_id) !== state.menuCategoryFilter) return false;
@@ -889,55 +1333,12 @@
     menusEmptyEl.hidden = true;
 
     filtered.forEach(function (menu) {
-      var card = createEl('article', 'entity-card');
-      if (isSafeImageUrl(menu.image_path)) {
-        var img = document.createElement('img');
-        img.className = 'menu-thumb';
-        img.src = menu.image_path.trim();
-        img.alt = 'Foto ' + String(menu.name || 'Menu');
-        img.loading = 'lazy';
-        card.appendChild(img);
-      } else {
-        var ph = createEl('div', 'menu-thumb-empty');
-        ph.appendChild(createIcon(ICONS.image));
-        ph.appendChild(createEl('span', '', 'Belum ada foto'));
-        card.appendChild(ph);
-      }
+      var menuTitle = String(menu.name || '-');
+      var catName = categoryNameById(menu.category_id);
+      var isActive = Boolean(menu.is_active);
+      var hasPhoto = isSafeImageUrl(menu.image_path);
 
-      var head = createEl('div', 'entity-head');
-      var tw = createEl('div', 'entity-title-wrap');
-      tw.appendChild(createEl('h3', 'entity-title', menu.name || '-'));
-      tw.appendChild(createEl('span', 'entity-sub', categoryNameById(menu.category_id)));
-      head.appendChild(tw);
-      head.appendChild(createEl('span', 'entity-price', formatRupiah(menu.price_int || 0)));
-      card.appendChild(head);
-
-      if (menu.description) {
-        card.appendChild(createEl('p', 'entity-desc', menu.description));
-      }
-
-      var pills = createEl('div', 'pill-row');
-      pills.appendChild(createEl('span', menu.is_active ? 'pill pill-ok' : 'pill pill-off', menu.is_active ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(pills);
-
-      var actions = createEl('div', 'entity-actions');
-      var editBtn = createEl('button', 'btn btn-secondary btn-sm');
-      editBtn.type = 'button';
-      editBtn.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-      editBtn.appendChild(createEl('span', '', 'Edit'));
-      editBtn.addEventListener('click', function () { openMenuForm(menu); });
-      actions.appendChild(editBtn);
-
-      var toggleBtn = createEl('button', 'btn btn-secondary btn-sm', menu.is_active ? 'Nonaktifkan' : 'Aktifkan');
-      toggleBtn.type = 'button';
-      toggleBtn.addEventListener('click', function () { toggleMenuActive(menu); });
-      actions.appendChild(toggleBtn);
-
-      var delBtn = createEl('button', 'btn btn-danger btn-sm');
-      delBtn.type = 'button';
-      delBtn.appendChild(createIcon(ICONS.trash, 'icon-sm'));
-      delBtn.appendChild(createEl('span', '', 'Hapus'));
-      delBtn.addEventListener('click', function () {
+      var confirmDelete = function () {
         openConfirmDialog(
           'Hapus Menu?',
           'Menu "' + (menu.name || '') + '" akan dihapus dari katalog.',
@@ -950,11 +1351,96 @@
             return res;
           }
         );
-      });
-      actions.appendChild(delBtn);
+      };
 
-      card.appendChild(actions);
-      menusGridEl.appendChild(card);
+      if (isList) {
+        var row = createEl('article', 'admin-list-row');
+        if (hasPhoto) {
+          var lImg = document.createElement('img');
+          lImg.className = 'admin-list-thumb';
+          lImg.src = menu.image_path.trim();
+          lImg.alt = 'Foto ' + menuTitle;
+          lImg.loading = 'lazy';
+          row.appendChild(lImg);
+        } else {
+          var lPh = createEl('div', 'admin-list-thumb-empty');
+          lPh.appendChild(createIcon(ICONS.image, 'icon-sm'));
+          row.appendChild(lPh);
+        }
+
+        var info = createEl('div', 'admin-list-info');
+        info.appendChild(createEl('h3', 'admin-list-title', menuTitle));
+        info.appendChild(createEl('span', 'admin-list-sub', catName + (menu.description ? ' · ' + menu.description : '')));
+        row.appendChild(info);
+
+        var meta = createEl('div', 'admin-list-meta');
+        meta.appendChild(createEl('span', 'admin-list-price', formatRupiah(menu.price_int || 0)));
+        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+        row.appendChild(meta);
+
+        var lActions = createEl('div', 'admin-list-actions');
+        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+        lEdit.type = 'button';
+        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+        lEdit.appendChild(createEl('span', '', 'Edit'));
+        lEdit.addEventListener('click', function () { openMenuForm(menu); });
+        lActions.appendChild(lEdit);
+
+        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+        lToggle.type = 'button';
+        lToggle.addEventListener('click', function () { toggleMenuActive(menu); });
+        lActions.appendChild(lToggle);
+
+        var lDel = createEl('button', 'btn btn-danger btn-sm');
+        lDel.type = 'button';
+        lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
+        lDel.appendChild(createEl('span', '', 'Hapus'));
+        lDel.addEventListener('click', confirmDelete);
+        lActions.appendChild(lDel);
+
+        row.appendChild(lActions);
+        menusGridEl.appendChild(row);
+        return;
+      }
+
+      var artType = classifyMenuArt(menu);
+      var wrap = createEl('div', 'rw');
+      var card = createEl('article', 'rk menu ' + (hasPhoto ? 'rk-bg-mi' : rkBgClassForArt(artType)));
+
+      if (hasPhoto) {
+        var img = document.createElement('img');
+        img.className = 'rk-af';
+        img.src = menu.image_path.trim();
+        img.alt = 'Foto ' + menuTitle;
+        img.loading = 'lazy';
+        card.appendChild(img);
+        card.appendChild(createEl('div', 'rk-fade'));
+      } else {
+        card.appendChild(buildRkArtwork(artType, 'Ilustrasi ' + menuTitle));
+      }
+
+      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+      card.appendChild(buildRkEditBtn('Edit ' + menuTitle, function () { openMenuForm(menu); }));
+
+      var bd = createEl('div', 'rk-bd');
+      bd.appendChild(createEl('p', 'rk-lab', catName));
+      var hd = createEl('div', 'rk-hd');
+      hd.appendChild(createEl('h3', '', menuTitle));
+      bd.appendChild(hd);
+      bd.appendChild(createEl('div', 'rk-pr', formatRupiah(menu.price_int || 0)));
+      if (menu.description) {
+        bd.appendChild(createEl('div', 'rk-ds', menu.description));
+      }
+      bd.appendChild(createEl('hr', 'rk-hr'));
+
+      var acRow = createEl('div', 'rk-ac-row');
+      acRow.appendChild(buildRkToggleBtn(isActive, menuTitle, function () { toggleMenuActive(menu); }, false));
+      acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + menuTitle, confirmDelete));
+      bd.appendChild(acRow);
+
+      card.appendChild(bd);
+      wrap.appendChild(card);
+      menusGridEl.appendChild(wrap);
     });
   }
 
@@ -1097,8 +1583,27 @@
     }
   }
 
+  async function toggleCategoryActive(cat) {
+    try {
+      var res = await window.RestoApi.post('/api/admin/categories/' + cat.id, {
+        name: String(cat.name || ''),
+        sort_order: Number(cat.sort_order || 0),
+        is_active: !cat.is_active,
+      });
+      if (!res.ok) {
+        handleApiFailure(res, 'Gagal mengubah status kategori.');
+        return;
+      }
+      showToast('Status kategori "' + (cat.name || '') + '" diperbarui.');
+      await fetchCatalog(true);
+    } catch (_err) {
+      showError('Gangguan jaringan saat mengubah status kategori.');
+    }
+  }
+
   function renderCategories() {
     clearNode(categoriesGridEl);
+    var isList = setGridModeClass(categoriesGridEl, 'categories');
     if (state.catalog.categories.length === 0) {
       categoriesEmptyEl.hidden = false;
       return;
@@ -1106,29 +1611,10 @@
     categoriesEmptyEl.hidden = true;
 
     state.catalog.categories.forEach(function (cat) {
+      var title = String(cat.name || '-');
+      var isActive = Boolean(cat.is_active);
       var menuCount = state.catalog.menus.filter(function (m) { return Number(m.category_id) === Number(cat.id); }).length;
-      var card = createEl('article', 'entity-card');
-      var head = createEl('div', 'entity-head');
-      var tw = createEl('div', 'entity-title-wrap');
-      tw.appendChild(createEl('h3', 'entity-title', cat.name || '-'));
-      tw.appendChild(createEl('span', 'entity-sub', 'Urutan: ' + String(cat.sort_order || 0) + ' · ' + menuCount + ' menu'));
-      head.appendChild(tw);
-      head.appendChild(createEl('span', cat.is_active ? 'pill pill-ok' : 'pill pill-off', cat.is_active ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(head);
-
-      var actions = createEl('div', 'entity-actions');
-      var editBtn = createEl('button', 'btn btn-secondary btn-sm');
-      editBtn.type = 'button';
-      editBtn.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-      editBtn.appendChild(createEl('span', '', 'Edit'));
-      editBtn.addEventListener('click', function () { openCategoryForm(cat); });
-      actions.appendChild(editBtn);
-
-      var delBtn = createEl('button', 'btn btn-danger btn-sm');
-      delBtn.type = 'button';
-      delBtn.appendChild(createIcon(ICONS.trash, 'icon-sm'));
-      delBtn.appendChild(createEl('span', '', 'Hapus'));
-      delBtn.addEventListener('click', function () {
+      var confirmDelete = function () {
         openConfirmDialog(
           'Hapus Kategori?',
           'Kategori "' + (cat.name || '') + '" akan dihapus jika tidak sedang dipakai menu.',
@@ -1141,11 +1627,68 @@
             return res;
           }
         );
-      });
-      actions.appendChild(delBtn);
+      };
 
-      card.appendChild(actions);
-      categoriesGridEl.appendChild(card);
+      if (isList) {
+        var row = createEl('article', 'admin-list-row');
+        var info = createEl('div', 'admin-list-info');
+        info.appendChild(createEl('h3', 'admin-list-title', title));
+        info.appendChild(createEl('span', 'admin-list-sub', 'Urutan: ' + String(cat.sort_order || 0) + ' · ' + menuCount + ' menu'));
+        row.appendChild(info);
+
+        var meta = createEl('div', 'admin-list-meta');
+        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+        row.appendChild(meta);
+
+        var lActions = createEl('div', 'admin-list-actions');
+        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+        lEdit.type = 'button';
+        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+        lEdit.appendChild(createEl('span', '', 'Edit'));
+        lEdit.addEventListener('click', function () { openCategoryForm(cat); });
+        lActions.appendChild(lEdit);
+
+        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+        lToggle.type = 'button';
+        lToggle.addEventListener('click', function () { toggleCategoryActive(cat); });
+        lActions.appendChild(lToggle);
+
+        var lDel = createEl('button', 'btn btn-danger btn-sm');
+        lDel.type = 'button';
+        lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
+        lDel.appendChild(createEl('span', '', 'Hapus'));
+        lDel.addEventListener('click', confirmDelete);
+        lActions.appendChild(lDel);
+
+        row.appendChild(lActions);
+        categoriesGridEl.appendChild(row);
+        return;
+      }
+
+      var artType = classifyCategoryArt(cat);
+      var wrap = createEl('div', 'rw');
+      var card = createEl('article', 'rk menu ' + rkBgClassForArt(artType));
+      card.appendChild(buildRkArtwork(artType, 'Ilustrasi kategori ' + title));
+      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+      card.appendChild(buildRkEditBtn('Edit ' + title, function () { openCategoryForm(cat); }));
+
+      var bd = createEl('div', 'rk-bd');
+      bd.appendChild(createEl('p', 'rk-lab', 'Kategori'));
+      var hd = createEl('div', 'rk-hd');
+      hd.appendChild(createEl('h3', '', title));
+      hd.appendChild(createEl('div', 'rk-pr', String(menuCount) + ' menu'));
+      bd.appendChild(hd);
+      bd.appendChild(createEl('div', 'rk-ds', 'Urutan tampil: ' + String(cat.sort_order || 0)));
+      bd.appendChild(createEl('hr', 'rk-hr'));
+
+      var acRow = createEl('div', 'rk-ac-row');
+      acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleCategoryActive(cat); }, false));
+      acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + title, confirmDelete));
+      bd.appendChild(acRow);
+
+      card.appendChild(bd);
+      wrap.appendChild(card);
+      categoriesGridEl.appendChild(wrap);
     });
   }
 
@@ -1188,38 +1731,91 @@
     );
   }
 
+  async function toggleSpiceActive(sp) {
+    try {
+      var res = await window.RestoApi.post('/api/admin/spice-levels/' + sp.id, {
+        name: String(sp.name || ''),
+        extra_price_int: String(sp.extra_price_int || 0),
+        sort_order: Number(sp.sort_order || 0),
+        is_active: !sp.is_active,
+      });
+      if (!res.ok) {
+        handleApiFailure(res, 'Gagal mengubah status level pedas.');
+        return;
+      }
+      showToast('Status level pedas "' + (sp.name || '') + '" diperbarui.');
+      await fetchCatalog(true);
+    } catch (_err) {
+      showError('Gangguan jaringan saat mengubah status level pedas.');
+    }
+  }
+
   function renderSpiceLevels() {
     clearNode(spiceGridEl);
+    var isList = setGridModeClass(spiceGridEl, 'spice');
     if (state.catalog.spice_levels.length === 0) {
       spiceEmptyEl.hidden = false;
       return;
     }
     spiceEmptyEl.hidden = true;
 
-    state.catalog.spice_levels.forEach(function (sp) {
-      var card = createEl('article', 'entity-card');
-      var head = createEl('div', 'entity-head');
-      var tw = createEl('div', 'entity-title-wrap');
-      tw.appendChild(createEl('h3', 'entity-title', sp.name || '-'));
-      tw.appendChild(createEl('span', 'entity-sub', 'Urutan: ' + String(sp.sort_order || 0)));
-      head.appendChild(tw);
-      head.appendChild(createEl('span', 'entity-price', '+ ' + formatRupiah(sp.extra_price_int || 0)));
-      card.appendChild(head);
+    state.catalog.spice_levels.forEach(function (sp, idx) {
+      var title = String(sp.name || '-');
+      var isActive = Boolean(sp.is_active);
+      var extraText = '+ ' + formatRupiah(sp.extra_price_int || 0);
 
-      var pills = createEl('div', 'pill-row');
-      pills.appendChild(createEl('span', sp.is_active ? 'pill pill-ok' : 'pill pill-off', sp.is_active ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(pills);
+      if (isList) {
+        var row = createEl('article', 'admin-list-row');
+        var info = createEl('div', 'admin-list-info');
+        info.appendChild(createEl('h3', 'admin-list-title', title));
+        info.appendChild(createEl('span', 'admin-list-sub', 'Urutan: ' + String(sp.sort_order || 0)));
+        row.appendChild(info);
 
-      var actions = createEl('div', 'entity-actions');
-      var editBtn = createEl('button', 'btn btn-secondary btn-sm');
-      editBtn.type = 'button';
-      editBtn.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-      editBtn.appendChild(createEl('span', '', 'Edit'));
-      editBtn.addEventListener('click', function () { openSpiceForm(sp); });
-      actions.appendChild(editBtn);
+        var meta = createEl('div', 'admin-list-meta');
+        meta.appendChild(createEl('span', 'admin-list-price', extraText));
+        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+        row.appendChild(meta);
 
-      card.appendChild(actions);
-      spiceGridEl.appendChild(card);
+        var lActions = createEl('div', 'admin-list-actions');
+        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+        lEdit.type = 'button';
+        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+        lEdit.appendChild(createEl('span', '', 'Edit'));
+        lEdit.addEventListener('click', function () { openSpiceForm(sp); });
+        lActions.appendChild(lEdit);
+
+        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+        lToggle.type = 'button';
+        lToggle.addEventListener('click', function () { toggleSpiceActive(sp); });
+        lActions.appendChild(lToggle);
+
+        row.appendChild(lActions);
+        spiceGridEl.appendChild(row);
+        return;
+      }
+
+      var wrap = createEl('div', 'rw');
+      var card = createEl('article', 'rk menu ' + spiceBgClass(sp, idx));
+      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+      card.appendChild(buildRkEditBtn('Edit ' + title, function () { openSpiceForm(sp); }));
+      card.appendChild(buildRkFlameRow(sp, idx));
+
+      var bd = createEl('div', 'rk-bd');
+      bd.appendChild(createEl('p', 'rk-lab', 'Level pedas'));
+      var hd = createEl('div', 'rk-hd');
+      hd.appendChild(createEl('h3', '', title));
+      bd.appendChild(hd);
+      bd.appendChild(createEl('div', 'rk-pr', extraText));
+      bd.appendChild(createEl('div', 'rk-ds', 'Urutan tampil: ' + String(sp.sort_order || 0)));
+      bd.appendChild(createEl('hr', 'rk-hr'));
+
+      var acRow = createEl('div', 'rk-ac-row');
+      acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleSpiceActive(sp); }, false));
+      bd.appendChild(acRow);
+
+      card.appendChild(bd);
+      wrap.appendChild(card);
+      spiceGridEl.appendChild(wrap);
     });
   }
 
@@ -1272,8 +1868,27 @@
     );
   }
 
+  async function toggleAddonActive(addon) {
+    try {
+      var res = await window.RestoApi.post('/api/admin/addons/' + addon.id, {
+        name: String(addon.name || ''),
+        price_int: String(addon.price_int || 0),
+        is_active: !addon.is_active,
+      });
+      if (!res.ok) {
+        handleApiFailure(res, 'Gagal mengubah status add-on.');
+        return;
+      }
+      showToast('Status add-on "' + (addon.name || '') + '" diperbarui.');
+      await fetchCatalog(true);
+    } catch (_err) {
+      showError('Gangguan jaringan saat mengubah status add-on.');
+    }
+  }
+
   function renderAddons() {
     clearNode(addonsGridEl);
+    var isList = setGridModeClass(addonsGridEl, 'addons');
     if (state.catalog.addons.length === 0) {
       addonsEmptyEl.hidden = false;
       return;
@@ -1281,29 +1896,9 @@
     addonsEmptyEl.hidden = true;
 
     state.catalog.addons.forEach(function (addon) {
-      var card = createEl('article', 'entity-card');
-      var head = createEl('div', 'entity-head');
-      head.appendChild(createEl('h3', 'entity-title', addon.name || '-'));
-      head.appendChild(createEl('span', 'entity-price', formatRupiah(addon.price_int || 0)));
-      card.appendChild(head);
-
-      var pills = createEl('div', 'pill-row');
-      pills.appendChild(createEl('span', addon.is_active ? 'pill pill-ok' : 'pill pill-off', addon.is_active ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(pills);
-
-      var actions = createEl('div', 'entity-actions');
-      var editBtn = createEl('button', 'btn btn-secondary btn-sm');
-      editBtn.type = 'button';
-      editBtn.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-      editBtn.appendChild(createEl('span', '', 'Edit'));
-      editBtn.addEventListener('click', function () { openAddonForm(addon); });
-      actions.appendChild(editBtn);
-
-      var delBtn = createEl('button', 'btn btn-danger btn-sm');
-      delBtn.type = 'button';
-      delBtn.appendChild(createIcon(ICONS.trash, 'icon-sm'));
-      delBtn.appendChild(createEl('span', '', 'Hapus'));
-      delBtn.addEventListener('click', function () {
+      var title = String(addon.name || '-');
+      var isActive = Boolean(addon.is_active);
+      var confirmDelete = function () {
         openConfirmDialog(
           'Hapus Add-on?',
           'Add-on "' + (addon.name || '') + '" akan dihapus dari katalog.',
@@ -1316,11 +1911,68 @@
             return res;
           }
         );
-      });
-      actions.appendChild(delBtn);
+      };
 
-      card.appendChild(actions);
-      addonsGridEl.appendChild(card);
+      if (isList) {
+        var row = createEl('article', 'admin-list-row');
+        var info = createEl('div', 'admin-list-info');
+        info.appendChild(createEl('h3', 'admin-list-title', title));
+        info.appendChild(createEl('span', 'admin-list-sub', 'Add-on & Topping'));
+        row.appendChild(info);
+
+        var meta = createEl('div', 'admin-list-meta');
+        meta.appendChild(createEl('span', 'admin-list-price', formatRupiah(addon.price_int || 0)));
+        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+        row.appendChild(meta);
+
+        var lActions = createEl('div', 'admin-list-actions');
+        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+        lEdit.type = 'button';
+        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+        lEdit.appendChild(createEl('span', '', 'Edit'));
+        lEdit.addEventListener('click', function () { openAddonForm(addon); });
+        lActions.appendChild(lEdit);
+
+        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+        lToggle.type = 'button';
+        lToggle.addEventListener('click', function () { toggleAddonActive(addon); });
+        lActions.appendChild(lToggle);
+
+        var lDel = createEl('button', 'btn btn-danger btn-sm');
+        lDel.type = 'button';
+        lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
+        lDel.appendChild(createEl('span', '', 'Hapus'));
+        lDel.addEventListener('click', confirmDelete);
+        lActions.appendChild(lDel);
+
+        row.appendChild(lActions);
+        addonsGridEl.appendChild(row);
+        return;
+      }
+
+      var artType = classifyAddonArt(addon);
+      var wrap = createEl('div', 'rw');
+      var card = createEl('article', 'rk menu ' + rkBgClassForArt(artType));
+      card.appendChild(buildRkArtwork(artType, 'Ilustrasi ' + title));
+      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+      card.appendChild(buildRkEditBtn('Edit ' + title, function () { openAddonForm(addon); }));
+
+      var bd = createEl('div', 'rk-bd');
+      bd.appendChild(createEl('p', 'rk-lab', 'Add-on'));
+      var hd = createEl('div', 'rk-hd');
+      hd.appendChild(createEl('h3', '', title));
+      bd.appendChild(hd);
+      bd.appendChild(createEl('div', 'rk-pr', formatRupiah(addon.price_int || 0)));
+      bd.appendChild(createEl('hr', 'rk-hr'));
+
+      var acRow = createEl('div', 'rk-ac-row');
+      acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleAddonActive(addon); }, false));
+      acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + title, confirmDelete));
+      bd.appendChild(acRow);
+
+      card.appendChild(bd);
+      wrap.appendChild(card);
+      addonsGridEl.appendChild(wrap);
     });
   }
 
@@ -1391,8 +2043,27 @@
     }
   }
 
+  async function toggleTableActive(tbl) {
+    try {
+      var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id, {
+        table_code: String(tbl.table_code || ''),
+        label: String(tbl.label || ''),
+        is_active: !tbl.is_active,
+      });
+      if (!res.ok) {
+        handleApiFailure(res, 'Gagal mengubah status meja.');
+        return;
+      }
+      showToast('Status meja "' + (tbl.table_code || '') + '" diperbarui.');
+      await fetchTables(true);
+    } catch (_err) {
+      showError('Gangguan jaringan saat mengubah status meja.');
+    }
+  }
+
   function renderTables() {
     clearNode(tablesGridEl);
+    var isList = setGridModeClass(tablesGridEl, 'tables');
     var q = state.tableSearch.trim().toLowerCase();
     var filtered = state.tables.filter(function (t) {
       if (!q) return true;
@@ -1407,46 +2078,17 @@
     tablesEmptyEl.hidden = true;
 
     filtered.forEach(function (tbl) {
-      var card = createEl('article', 'entity-card');
-      var head = createEl('div', 'entity-head');
-      var tw = createEl('div', 'entity-title-wrap');
-      tw.appendChild(createEl('h3', 'entity-title ocr', tbl.table_code || '-'));
-      tw.appendChild(createEl('span', 'entity-sub', tbl.label || 'Tanpa label'));
-      head.appendChild(tw);
+      var code = String(tbl.table_code || '-');
+      var tblLabel = tbl.label ? String(tbl.label) : 'Tanpa label';
+      var isSessionActive = tbl.status === 'Aktif';
+      var isActiveFlag = Boolean(tbl.is_active);
+      var statusPillCls = tbl.status === 'Tersedia' ? 'pill pill-ok' : (isSessionActive ? 'pill pill-info' : 'pill pill-off');
+      var badgeCls = tbl.status === 'Tersedia' ? 'rk-badge-ok' : (isSessionActive ? 'rk-badge-warn' : 'rk-badge-off');
 
-      var statusClass = tbl.status === 'Tersedia' ? 'pill pill-ok' : (tbl.status === 'Aktif' ? 'pill pill-info' : 'pill pill-off');
-      head.appendChild(createEl('span', statusClass, String(tbl.status || '-')));
-      card.appendChild(head);
-
-      var qrBox = createEl('div', 'qr-box');
-      qrBox.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + (tbl.table_code || '')));
-      card.appendChild(qrBox);
-
-      card.appendChild(createEl('div', 'qr-url', tbl.qr_url || '-'));
-
-      var actions = createEl('div', 'entity-actions');
-
-      var printBtn = createEl('button', 'btn btn-primary btn-sm');
-      printBtn.type = 'button';
-      printBtn.appendChild(createIcon(ICONS.print, 'icon-sm'));
-      printBtn.appendChild(createEl('span', '', 'Cetak QR'));
-      printBtn.addEventListener('click', function () {
+      var openPrint = function () {
         openQrPrintDrawer([tbl], 'Cetak QR Meja ' + (tbl.table_code || ''));
-      });
-      actions.appendChild(printBtn);
-
-      var editBtn = createEl('button', 'btn btn-secondary btn-sm');
-      editBtn.type = 'button';
-      editBtn.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-      editBtn.appendChild(createEl('span', '', 'Edit'));
-      editBtn.addEventListener('click', function () { openTableForm(tbl); });
-      actions.appendChild(editBtn);
-
-      var regenBtn = createEl('button', 'btn btn-warn btn-sm');
-      regenBtn.type = 'button';
-      regenBtn.appendChild(createIcon(ICONS.refresh, 'icon-sm'));
-      regenBtn.appendChild(createEl('span', '', 'Buat Ulang QR'));
-      regenBtn.addEventListener('click', function () {
+      };
+      var openRegen = function () {
         openConfirmDialog(
           'Buat Ulang Token QR?',
           'QR lama untuk meja "' + (tbl.table_code || '') + '" tidak akan berlaku lagi setelah token baru dibuat. Pastikan Anda mencetak dan menempel QR terbaru di meja.',
@@ -1459,33 +2101,108 @@
             return res;
           }
         );
-      });
-      actions.appendChild(regenBtn);
+      };
+      var openCloseSession = function () {
+        openConfirmDialog(
+          'Tutup Sesi Meja?',
+          'Sesi aktif pada meja "' + (tbl.table_code || '') + '" akan ditutup dan meja dikembalikan ke Tersedia bila tidak ada tagihan belum dibayar.',
+          'Tutup Sesi',
+          async function () {
+            var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/close-session', {});
+            if (!res.ok) return res;
+            showToast('Sesi meja ' + (tbl.table_code || '') + ' berhasil ditutup.');
+            await fetchTables(true);
+            return res;
+          }
+        );
+      };
 
-      if (tbl.status === 'Aktif') {
-        var closeBtn = createEl('button', 'btn btn-danger btn-sm');
-        closeBtn.type = 'button';
-        closeBtn.appendChild(createIcon(ICONS.door, 'icon-sm'));
-        closeBtn.appendChild(createEl('span', '', 'Tutup Sesi'));
-        closeBtn.addEventListener('click', function () {
-          openConfirmDialog(
-            'Tutup Sesi Meja?',
-            'Sesi aktif pada meja "' + (tbl.table_code || '') + '" akan ditutup dan meja dikembalikan ke Tersedia bila tidak ada tagihan belum dibayar.',
-            'Tutup Sesi',
-            async function () {
-              var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/close-session', {});
-              if (!res.ok) return res;
-              showToast('Sesi meja ' + (tbl.table_code || '') + ' berhasil ditutup.');
-              await fetchTables(true);
-              return res;
-            }
-          );
-        });
-        actions.appendChild(closeBtn);
+      if (isList) {
+        var row = createEl('article', 'admin-list-row');
+        var qrMini = createEl('div', 'admin-list-qr');
+        qrMini.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
+        row.appendChild(qrMini);
+
+        var info = createEl('div', 'admin-list-info');
+        info.appendChild(createEl('h3', 'admin-list-title ocr', code));
+        info.appendChild(createEl('span', 'admin-list-sub', tblLabel + ' · ' + (tbl.qr_url || '-')));
+        row.appendChild(info);
+
+        var meta = createEl('div', 'admin-list-meta');
+        meta.appendChild(createEl('span', statusPillCls, String(tbl.status || '-')));
+        row.appendChild(meta);
+
+        var lActions = createEl('div', 'admin-list-actions');
+        var lPrint = createEl('button', 'btn btn-primary btn-sm');
+        lPrint.type = 'button';
+        lPrint.appendChild(createIcon(ICONS.print, 'icon-sm'));
+        lPrint.appendChild(createEl('span', '', 'Cetak QR'));
+        lPrint.addEventListener('click', openPrint);
+        lActions.appendChild(lPrint);
+
+        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+        lEdit.type = 'button';
+        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+        lEdit.appendChild(createEl('span', '', 'Edit'));
+        lEdit.addEventListener('click', function () { openTableForm(tbl); });
+        lActions.appendChild(lEdit);
+
+        var lRegen = createEl('button', 'btn btn-warn btn-sm');
+        lRegen.type = 'button';
+        lRegen.appendChild(createIcon(ICONS.refresh, 'icon-sm'));
+        lRegen.appendChild(createEl('span', '', 'Buat Ulang QR'));
+        lRegen.addEventListener('click', openRegen);
+        lActions.appendChild(lRegen);
+
+        if (isSessionActive) {
+          var lClose = createEl('button', 'btn btn-danger btn-sm');
+          lClose.type = 'button';
+          lClose.appendChild(createIcon(ICONS.door, 'icon-sm'));
+          lClose.appendChild(createEl('span', '', 'Tutup Sesi'));
+          lClose.addEventListener('click', openCloseSession);
+          lActions.appendChild(lClose);
+        }
+
+        row.appendChild(lActions);
+        tablesGridEl.appendChild(row);
+        return;
       }
 
-      card.appendChild(actions);
-      tablesGridEl.appendChild(card);
+      var wrap = createEl('div', 'rw');
+      var card = createEl('article', 'rk menu rk-meja rk-bg-table');
+      card.appendChild(buildRkBadge(badgeCls, String(tbl.status || '-')));
+      card.appendChild(buildRkEditBtn('Edit Meja ' + code, function () { openTableForm(tbl); }));
+
+      var qrBox = createEl('div', 'rk-mid rk-qr');
+      qrBox.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
+      card.appendChild(qrBox);
+
+      var bd = createEl('div', 'rk-bd');
+      var hd = createEl('div', 'rk-hd');
+      hd.appendChild(createEl('h3', 'ocr', code));
+      bd.appendChild(hd);
+      bd.appendChild(createEl('div', 'rk-ds', tblLabel));
+      bd.appendChild(createEl('hr', 'rk-hr'));
+
+      var acRow = createEl('div', 'rk-ac-row');
+      acRow.appendChild(buildRkToggleBtn(isActiveFlag, 'Meja ' + code, function () { toggleTableActive(tbl); }, true));
+      var acBtns = createEl('div', 'rk-ac-btns');
+      acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.print, 'Cetak QR ' + code, openPrint));
+      acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.refresh, 'Buat Ulang QR ' + code, openRegen));
+      acRow.appendChild(acBtns);
+      bd.appendChild(acRow);
+
+      var closeBtn = createEl('button', 'rk-ts');
+      closeBtn.type = 'button';
+      closeBtn.disabled = !isSessionActive;
+      closeBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
+      closeBtn.appendChild(createEl('span', '', 'Tutup sesi'));
+      closeBtn.addEventListener('click', openCloseSession);
+      bd.appendChild(closeBtn);
+
+      card.appendChild(bd);
+      wrap.appendChild(card);
+      tablesGridEl.appendChild(wrap);
     });
   }
 
@@ -1555,8 +2272,27 @@
     }
   }
 
+  async function toggleStaffActive(user) {
+    try {
+      var res = await window.RestoApi.post('/api/admin/staff/' + user.id, {
+        name: String(user.name || ''),
+        role: String(user.role || 'Kasir'),
+        is_active: !user.is_active,
+      });
+      if (!res.ok) {
+        handleApiFailure(res, 'Gagal mengubah status akun staf.');
+        return;
+      }
+      showToast('Status staf "' + (user.username || '') + '" diperbarui.');
+      await fetchStaff(true);
+    } catch (_err) {
+      showError('Gangguan jaringan saat mengubah status staf.');
+    }
+  }
+
   function renderStaff() {
     clearNode(staffGridEl);
+    var isList = setGridModeClass(staffGridEl, 'staff');
     var q = state.staffSearch.trim().toLowerCase();
     var filtered = state.staff.filter(function (u) {
       if (state.staffRoleFilter && u.role !== state.staffRoleFilter) return false;
@@ -1571,37 +2307,71 @@
     staffEmptyEl.hidden = true;
 
     filtered.forEach(function (user) {
-      var card = createEl('article', 'entity-card');
-      var head = createEl('div', 'entity-head');
-      var tw = createEl('div', 'entity-title-wrap');
-      tw.appendChild(createEl('h3', 'entity-title', user.name || '-'));
-      tw.appendChild(createEl('span', 'entity-sub ocr', user.username || '-'));
-      head.appendChild(tw);
-      head.appendChild(createEl('span', user.is_active ? 'pill pill-ok' : 'pill pill-off', user.is_active ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(head);
+      var name = String(user.name || '-');
+      var username = String(user.username || '-');
+      var role = String(user.role || '-');
+      var isActive = Boolean(user.is_active);
+      var rolePill = role === 'Admin' ? 'pill pill-info' : (role === 'Kasir' ? 'pill pill-cyan' : 'pill pill-warn');
 
-      var pills = createEl('div', 'pill-row');
-      var rolePill = user.role === 'Admin' ? 'pill pill-info' : (user.role === 'Kasir' ? 'pill pill-cyan' : 'pill pill-warn');
-      pills.appendChild(createEl('span', rolePill, user.role || '-'));
-      card.appendChild(pills);
+      if (isList) {
+        var row = createEl('article', 'admin-list-row');
+        var info = createEl('div', 'admin-list-info');
+        info.appendChild(createEl('h3', 'admin-list-title', name));
+        info.appendChild(createEl('span', 'admin-list-sub ocr', username));
+        row.appendChild(info);
 
-      var actions = createEl('div', 'entity-actions');
-      var editBtn = createEl('button', 'btn btn-secondary btn-sm');
-      editBtn.type = 'button';
-      editBtn.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-      editBtn.appendChild(createEl('span', '', 'Edit'));
-      editBtn.addEventListener('click', function () { openStaffForm(user); });
-      actions.appendChild(editBtn);
+        var meta = createEl('div', 'admin-list-meta');
+        meta.appendChild(createEl('span', rolePill, role));
+        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+        row.appendChild(meta);
 
-      var resetBtn = createEl('button', 'btn btn-warn btn-sm');
-      resetBtn.type = 'button';
-      resetBtn.appendChild(createIcon(ICONS.key, 'icon-sm'));
-      resetBtn.appendChild(createEl('span', '', 'Reset Password'));
-      resetBtn.addEventListener('click', function () { openResetPasswordForm(user); });
-      actions.appendChild(resetBtn);
+        var lActions = createEl('div', 'admin-list-actions');
+        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+        lEdit.type = 'button';
+        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+        lEdit.appendChild(createEl('span', '', 'Edit'));
+        lEdit.addEventListener('click', function () { openStaffForm(user); });
+        lActions.appendChild(lEdit);
 
-      card.appendChild(actions);
-      staffGridEl.appendChild(card);
+        var lReset = createEl('button', 'btn btn-warn btn-sm');
+        lReset.type = 'button';
+        lReset.appendChild(createIcon(ICONS.key, 'icon-sm'));
+        lReset.appendChild(createEl('span', '', 'Reset Password'));
+        lReset.addEventListener('click', function () { openResetPasswordForm(user); });
+        lActions.appendChild(lReset);
+
+        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+        lToggle.type = 'button';
+        lToggle.addEventListener('click', function () { toggleStaffActive(user); });
+        lActions.appendChild(lToggle);
+
+        row.appendChild(lActions);
+        staffGridEl.appendChild(row);
+        return;
+      }
+
+      var wrap = createEl('div', 'rw');
+      var card = createEl('article', 'rk menu ' + rkBgClassForRole(role));
+      card.appendChild(buildRkArtwork('person', 'Staf ' + name));
+      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+      card.appendChild(buildRkEditBtn('Edit ' + name, function () { openStaffForm(user); }));
+
+      var bd = createEl('div', 'rk-bd');
+      bd.appendChild(createEl('p', 'rk-lab rk-lab-cyan', role));
+      var hd = createEl('div', 'rk-hd');
+      hd.appendChild(createEl('h3', '', name));
+      bd.appendChild(hd);
+      bd.appendChild(createEl('div', 'rk-ds ocr', '@' + username));
+      bd.appendChild(createEl('hr', 'rk-hr'));
+
+      var acRow = createEl('div', 'rk-ac-row');
+      acRow.appendChild(buildRkToggleBtn(isActive, name, function () { toggleStaffActive(user); }, false));
+      acRow.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.key, 'Reset Password ' + username, function () { openResetPasswordForm(user); }));
+      bd.appendChild(acRow);
+
+      card.appendChild(bd);
+      wrap.appendChild(card);
+      staffGridEl.appendChild(wrap);
     });
   }
 
@@ -1753,6 +2523,7 @@
       state.hasLoadedNotifs = true;
       notifLoadingEl.hidden = true;
       renderNotifications();
+      renderNotifPopover();
       var unread = state.notifications.reduce(function (acc, n) {
         return acc + (n && !n.is_read ? 1 : 0);
       }, 0);
@@ -1810,6 +2581,7 @@
     if (!id || state.inFlightNotifs.has(id)) return;
     state.inFlightNotifs.add(id);
     renderNotifications();
+    renderNotifPopover();
     try {
       var res = await window.RestoApi.post('/api/admin/notifications/' + id + '/read', {});
       if (!res.ok) {
@@ -1824,11 +2596,13 @@
       }, 0);
       updateNotifBadges(unread);
       renderNotifications();
+      renderNotifPopover();
     } catch (_err) {
       showError('Gangguan jaringan saat menandai notifikasi.');
     } finally {
       state.inFlightNotifs.delete(id);
       renderNotifications();
+      renderNotifPopover();
     }
   }
 
@@ -1840,6 +2614,7 @@
 
     state.markingAll = true;
     markAllReadBtn.disabled = true;
+    if (npMarkAllBtn) npMarkAllBtn.disabled = true;
     try {
       for (var i = 0; i < unreadIds.length; i++) {
         var res = await window.RestoApi.post('/api/admin/notifications/' + unreadIds[i] + '/read', {});
@@ -1860,6 +2635,7 @@
       }, 0);
       updateNotifBadges(unread);
       renderNotifications();
+      renderNotifPopover();
       showToast('Notifikasi berhasil ditandai dibaca.');
     } catch (_err) {
       showError('Gangguan jaringan saat menandai semua notifikasi.');
@@ -1902,6 +2678,18 @@
   navScrimEl.addEventListener('click', closeNavDrawer);
   globalAlertCloseBtn.addEventListener('click', hideError);
 
+  if (collapseNavBtn) {
+    collapseNavBtn.addEventListener('click', function () {
+      applySidebarCollapse(!state.sidebarCollapsed);
+    });
+  }
+
+  viewToggleBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      setViewMode(btn.getAttribute('data-view-scope'), btn.getAttribute('data-view-mode'));
+    });
+  });
+
   tabButtons.forEach(function (btn) {
     btn.addEventListener('click', function () {
       switchTab(btn.getAttribute('data-tab'));
@@ -1913,8 +2701,25 @@
     fetchNotifications(true);
   });
 
-  bellBtn.addEventListener('click', function () {
-    switchTab('notifications');
+  bellBtn.addEventListener('click', function (event) {
+    event.stopPropagation();
+    toggleNotifPopover();
+  });
+
+  if (npMarkAllBtn) {
+    npMarkAllBtn.addEventListener('click', markAllNotificationsRead);
+  }
+
+  if (npViewAllBtn) {
+    npViewAllBtn.addEventListener('click', function () {
+      switchTab('notifications');
+    });
+  }
+
+  document.addEventListener('click', function (event) {
+    if (!state.notifPopoverOpen || !notifPopoverEl) return;
+    if (notifPopoverEl.contains(event.target) || bellBtn.contains(event.target)) return;
+    closeNotifPopover();
   });
 
   themeBtn.addEventListener('click', function () {
@@ -2132,6 +2937,8 @@
         closeFormDrawer();
       } else if (!qrPrintDrawerEl.hidden) {
         closeQrPrintDrawer();
+      } else if (state.notifPopoverOpen) {
+        closeNotifPopover();
       } else if (sidebarEl.classList.contains('is-open')) {
         closeNavDrawer();
       }
@@ -2140,6 +2947,8 @@
 
   // Init
   initTheme();
+  initSidebarCollapse();
+  initViewModes();
   fetchDashboard(false);
   fetchNotifications(true);
 })();

@@ -271,7 +271,7 @@ $orderRepo->orders[5] = [
     'updated_at' => '2026-12-24T07:04:30Z',
 ];
 $unpaidBills = $service->listBills('Belum');
-$unpaidBillIds = array_map(static fn (array $b): int => (int) $b['id'], $unpaidBills['data']);
+$unpaidBillIds = array_map(static fn (array $b): int => (int) $b['id'], $unpaidBills['data']['bills']);
 assertEq(false, in_array(5, $unpaidBillIds, true), 'Pesanan Dibatalkan dikecualikan dari daftar tagihan Belum Lunas');
 assertEq(409, $service->confirmPayment(5, 'Tunai', 20000, 1, 'Kasir Uji', User::ROLE_KASIR)['status'], 'Pembayaran pesanan Dibatalkan ditolak 409');
 

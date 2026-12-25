@@ -27,7 +27,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Roboto+Mono:wght@600&display=swap">
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@600&display=swap">
     <link rel="stylesheet" href="/assets/css/admin.css">
 </head>
 
@@ -53,6 +53,14 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                 </svg>
             </button>
         </div>
+
+        <button type="button" id="collapse-nav-btn" class="nav-btn nav-collapse-btn" aria-label="Perkecil menu"
+            aria-expanded="true" data-tip="Perkecil menu">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"></path>
+            </svg>
+            <span id="collapse-nav-label" class="nav-label">Perkecil menu</span>
+        </button>
 
         <div class="sidebar-nav" role="tablist" aria-label="Bagian Admin">
             <span class="nav-group">Ringkasan</span>
@@ -194,15 +202,15 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
             </div>
 
             <div class="topbar-actions">
-                <button type="button" id="refresh-btn" class="btn btn-secondary" aria-label="Muat ulang data sekarang">
+                <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Muat ulang data sekarang">
                     <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
                         <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path>
                         <path d="M21 3v5h-5"></path>
                     </svg>
-                    <span class="action-label"></span>
                 </button>
 
-                <button type="button" id="bell-btn" class="btn btn-secondary" aria-label="Buka notifikasi">
+                <button type="button" id="bell-btn" class="btn btn-secondary" aria-label="Buka notifikasi"
+                    aria-expanded="false" aria-controls="notif-popover">
                     <svg class="icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
                         <path
                             d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326">
@@ -221,6 +229,17 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                 </button>
             </div>
         </header>
+
+        <div id="notif-popover" class="np-popover glass-surface no-print" role="dialog" aria-label="Notifikasi" hidden>
+            <div class="np-head">
+                <strong>Notifikasi</strong>
+                <div class="np-head-actions">
+                    <button type="button" id="np-mark-all-btn" class="np-btn">Tandai semua</button>
+                </div>
+            </div>
+            <div id="np-list" class="np-list"></div>
+            <button type="button" id="np-view-all-btn" class="np-footer-btn">Lihat semua notifikasi</button>
+        </div>
 
         <main class="main-content">
             <div id="global-alert" class="alert alert-error" role="alert" aria-live="polite" hidden>
@@ -314,12 +333,28 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                         <input type="search" id="menu-search" class="input-control"
                             placeholder="Cari nama atau deskripsi menu..." aria-label="Cari menu">
                     </div>
-                    <button type="button" id="add-menu-btn" class="btn btn-primary">
-                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                            <path d="M5 12h14M12 5v14"></path>
-                        </svg>
-                        <span>Tambah Menu</span>
-                    </button>
+                    <div class="toolbar-actions">
+                        <div class="view-toggle" role="group" aria-label="Pilih tampilan menu">
+                            <button type="button" class="btn-vt is-active" data-view-scope="menus" data-view-mode="card"
+                                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-vt" data-view-scope="menus" data-view-mode="list"
+                                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <button type="button" id="add-menu-btn" class="btn btn-primary">
+                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M5 12h14M12 5v14"></path>
+                            </svg>
+                            <span>Tambah Menu</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div id="menu-cat-chips" class="chips-row" role="group" aria-label="Filter kategori menu"></div>
@@ -334,7 +369,9 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                     <p>Tambahkan menu baru atau ubah kata kunci pencarian.</p>
                 </div>
 
-                <div id="menus-grid" class="cards-grid"></div>
+                <div class="rgw">
+                    <div id="menus-grid" class="rg m"></div>
+                </div>
             </section>
 
             <!-- TAB 3: KATEGORI -->
@@ -344,12 +381,28 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                         <h2 class="section-title">Daftar Kategori</h2>
                         <p class="section-subtitle">Kelompok menu yang ditampilkan kepada pelanggan.</p>
                     </div>
-                    <button type="button" id="add-category-btn" class="btn btn-primary">
-                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                            <path d="M5 12h14M12 5v14"></path>
-                        </svg>
-                        <span>Tambah Kategori</span>
-                    </button>
+                    <div class="toolbar-actions">
+                        <div class="view-toggle" role="group" aria-label="Pilih tampilan kategori">
+                            <button type="button" class="btn-vt is-active" data-view-scope="categories" data-view-mode="card"
+                                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-vt" data-view-scope="categories" data-view-mode="list"
+                                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <button type="button" id="add-category-btn" class="btn btn-primary">
+                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M5 12h14M12 5v14"></path>
+                            </svg>
+                            <span>Tambah Kategori</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div id="categories-empty" class="empty-state" hidden>
@@ -357,7 +410,9 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                     <p>Tambahkan kategori sebelum membuat menu baru.</p>
                 </div>
 
-                <div id="categories-grid" class="cards-grid"></div>
+                <div class="rgw">
+                    <div id="categories-grid" class="rg m"></div>
+                </div>
             </section>
 
             <!-- TAB 4: LEVEL PEDAS -->
@@ -367,12 +422,28 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                         <h2 class="section-title">Level Pedas</h2>
                         <p class="section-subtitle">Pilihan tingkat kepedasan dan tambahan harga.</p>
                     </div>
-                    <button type="button" id="add-spice-btn" class="btn btn-primary">
-                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                            <path d="M5 12h14M12 5v14"></path>
-                        </svg>
-                        <span>Tambah Level</span>
-                    </button>
+                    <div class="toolbar-actions">
+                        <div class="view-toggle" role="group" aria-label="Pilih tampilan level pedas">
+                            <button type="button" class="btn-vt is-active" data-view-scope="spice" data-view-mode="card"
+                                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-vt" data-view-scope="spice" data-view-mode="list"
+                                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <button type="button" id="add-spice-btn" class="btn btn-primary">
+                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M5 12h14M12 5v14"></path>
+                            </svg>
+                            <span>Tambah Level</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div id="spice-empty" class="empty-state" hidden>
@@ -380,7 +451,9 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                     <p>Tambahkan opsi level pedas untuk pelanggan.</p>
                 </div>
 
-                <div id="spice-grid" class="cards-grid"></div>
+                <div class="rgw">
+                    <div id="spice-grid" class="rg m"></div>
+                </div>
             </section>
 
             <!-- TAB 5: ADD-ON -->
@@ -390,12 +463,28 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                         <h2 class="section-title">Add-on &amp; Topping</h2>
                         <p class="section-subtitle">Tambahan menu berbayar yang dapat dipilih pelanggan.</p>
                     </div>
-                    <button type="button" id="add-addon-btn" class="btn btn-primary">
-                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                            <path d="M5 12h14M12 5v14"></path>
-                        </svg>
-                        <span>Tambah Add-on</span>
-                    </button>
+                    <div class="toolbar-actions">
+                        <div class="view-toggle" role="group" aria-label="Pilih tampilan add-on">
+                            <button type="button" class="btn-vt is-active" data-view-scope="addons" data-view-mode="card"
+                                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-vt" data-view-scope="addons" data-view-mode="list"
+                                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <button type="button" id="add-addon-btn" class="btn btn-primary">
+                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M5 12h14M12 5v14"></path>
+                            </svg>
+                            <span>Tambah Add-on</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div id="addons-empty" class="empty-state" hidden>
@@ -403,7 +492,9 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                     <p>Tambahkan topping atau add-on untuk melengkapi menu.</p>
                 </div>
 
-                <div id="addons-grid" class="cards-grid"></div>
+                <div class="rgw">
+                    <div id="addons-grid" class="rg m"></div>
+                </div>
             </section>
 
             <!-- TAB 6: MEJA & QR -->
@@ -418,6 +509,20 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                             placeholder="Cari nomor atau label meja..." aria-label="Cari meja">
                     </div>
                     <div class="toolbar-actions">
+                        <div class="view-toggle" role="group" aria-label="Pilih tampilan meja">
+                            <button type="button" class="btn-vt is-active" data-view-scope="tables" data-view-mode="card"
+                                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-vt" data-view-scope="tables" data-view-mode="list"
+                                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                                </svg>
+                            </button>
+                        </div>
                         <button type="button" id="print-all-qr-btn" class="btn btn-secondary">
                             <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
                                 <path d="M6 9V2h12v7"></path>
@@ -446,7 +551,9 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                     <p>Tambahkan meja untuk membuat kode QR pemesanan.</p>
                 </div>
 
-                <div id="tables-grid" class="cards-grid qr-cards-grid"></div>
+                <div class="rgw">
+                    <div id="tables-grid" class="rg m"></div>
+                </div>
             </section>
 
             <!-- TAB 7: STAF -->
@@ -460,12 +567,28 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                         <input type="search" id="staff-search" class="input-control"
                             placeholder="Cari nama atau username staf..." aria-label="Cari staf">
                     </div>
-                    <button type="button" id="add-staff-btn" class="btn btn-primary">
-                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                            <path d="M5 12h14M12 5v14"></path>
-                        </svg>
-                        <span>Tambah Staf</span>
-                    </button>
+                    <div class="toolbar-actions">
+                        <div class="view-toggle" role="group" aria-label="Pilih tampilan staf">
+                            <button type="button" class="btn-vt is-active" data-view-scope="staff" data-view-mode="card"
+                                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                                </svg>
+                            </button>
+                            <button type="button" class="btn-vt" data-view-scope="staff" data-view-mode="list"
+                                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar">
+                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                    <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                                </svg>
+                            </button>
+                        </div>
+                        <button type="button" id="add-staff-btn" class="btn btn-primary">
+                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M5 12h14M12 5v14"></path>
+                            </svg>
+                            <span>Tambah Staf</span>
+                        </button>
+                    </div>
                 </div>
 
                 <div class="chips-row" role="group" aria-label="Filter peran staf">
@@ -485,7 +608,9 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                     <p>Tambahkan staf baru atau ubah filter pencarian.</p>
                 </div>
 
-                <div id="staff-grid" class="cards-grid"></div>
+                <div class="rgw">
+                    <div id="staff-grid" class="rg m"></div>
+                </div>
             </section>
 
             <!-- TAB 8: LAPORAN -->

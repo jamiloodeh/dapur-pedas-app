@@ -50,6 +50,8 @@
     openDetailOrder: null,
     lastUpdatedText: '',
     redirecting: false,
+    sidebarCollapsed: false,
+    notifPopoverOpen: false,
   };
 
   // Elements
@@ -58,10 +60,16 @@
   var navScrimEl = document.getElementById('nav-scrim');
   var openNavBtn = document.getElementById('open-nav-btn');
   var closeNavBtn = document.getElementById('close-nav-btn');
+  var collapseNavBtn = document.getElementById('collapse-nav-btn');
+  var collapseNavLabelEl = document.getElementById('collapse-nav-label');
   var pageTitleEl = document.getElementById('page-title');
   var lastUpdatedEl = document.getElementById('last-updated');
   var refreshBtn = document.getElementById('refresh-btn');
   var bellBtn = document.getElementById('bell-btn');
+  var notifPopoverEl = document.getElementById('notif-popover');
+  var npListEl = document.getElementById('np-list');
+  var npMarkAllBtn = document.getElementById('np-mark-all-btn');
+  var npViewAllBtn = document.getElementById('np-view-all-btn');
   var themeBtn = document.getElementById('theme-btn');
   var logoutBtn = document.getElementById('logout-btn');
   var logoutLabelEl = document.getElementById('logout-label');
@@ -257,6 +265,43 @@
     }
   }
 
+  // Sidebar collapse (desktop)
+  function initSidebarCollapse() {
+    var saved = false;
+    try {
+      saved = window.localStorage.getItem('dapur_sidebar_collapsed') === '1';
+    } catch (_e) {
+      saved = false;
+    }
+    tabButtons.forEach(function (btn) {
+      var labelEl = btn.querySelector('.nav-label');
+      if (labelEl && !btn.getAttribute('data-tip')) {
+        btn.setAttribute('data-tip', (labelEl.textContent || '').trim());
+      }
+    });
+    if (logoutBtn && !logoutBtn.getAttribute('data-tip')) {
+      logoutBtn.setAttribute('data-tip', 'Keluar');
+    }
+    applySidebarCollapse(saved);
+  }
+
+  function applySidebarCollapse(collapsed) {
+    state.sidebarCollapsed = Boolean(collapsed);
+    bodyEl.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+    if (collapseNavBtn) {
+      var tip = state.sidebarCollapsed ? 'Perluas menu' : 'Perkecil menu';
+      collapseNavBtn.setAttribute('aria-expanded', state.sidebarCollapsed ? 'false' : 'true');
+      collapseNavBtn.setAttribute('aria-label', tip);
+      collapseNavBtn.setAttribute('data-tip', tip);
+      if (collapseNavLabelEl) collapseNavLabelEl.textContent = tip;
+    }
+    try {
+      window.localStorage.setItem('dapur_sidebar_collapsed', state.sidebarCollapsed ? '1' : '0');
+    } catch (_e) {
+      // Abaikan jika penyimpanan browser diblokir.
+    }
+  }
+
   // Sidebar mobile drawer
   function openNavDrawer() {
     if (sidebarEl) sidebarEl.classList.add('is-open');
@@ -270,11 +315,33 @@
     if (openNavBtn) openNavBtn.setAttribute('aria-expanded', 'false');
   }
 
+  function closeNotifPopover() {
+    if (!notifPopoverEl) return;
+    state.notifPopoverOpen = false;
+    notifPopoverEl.hidden = true;
+    if (bellBtn) bellBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleNotifPopover() {
+    if (!notifPopoverEl) {
+      switchTab('notifications');
+      return;
+    }
+    state.notifPopoverOpen = !state.notifPopoverOpen;
+    notifPopoverEl.hidden = !state.notifPopoverOpen;
+    if (bellBtn) bellBtn.setAttribute('aria-expanded', state.notifPopoverOpen ? 'true' : 'false');
+    if (state.notifPopoverOpen) {
+      renderNotifPopover();
+      fetchNotifications(true);
+    }
+  }
+
   // Tabs
   function switchTab(tab) {
     if (!TAB_TITLES[tab]) return;
     state.activeTab = tab;
     closeNavDrawer();
+    closeNotifPopover();
 
     tabButtons.forEach(function (btn) {
       var active = btn.getAttribute('data-tab') === tab;
@@ -392,6 +459,7 @@
       state.hasLoadedNotifs = true;
       notifLoadingEl.hidden = true;
       renderNotifications();
+      renderNotifPopover();
       renderNotifBadges();
       if (state.activeTab === 'notifications') {
         updateSyncTimestamp();
@@ -451,6 +519,39 @@
     if (markAllReadBtn) {
       markAllReadBtn.disabled = unreadCount === 0 || state.markingAll;
     }
+    if (npMarkAllBtn) {
+      npMarkAllBtn.disabled = unreadCount === 0 || state.markingAll;
+    }
+  }
+
+  function renderNotifPopover() {
+    if (!npListEl) return;
+    clearNode(npListEl);
+    var items = state.notifications.slice(0, 8);
+    if (items.length === 0) {
+      npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      return;
+    }
+    items.forEach(function (notif) {
+      var id = Number(notif.id || 0);
+      var isRead = Boolean(notif.is_read);
+      var isBusy = state.inFlightNotifs.has(id);
+      var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
+      row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
+      row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
+
+      var checkBtn = createEl('button', 'np-item-btn');
+      checkBtn.type = 'button';
+      checkBtn.disabled = isRead || isBusy;
+      checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+      checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+      checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+      checkBtn.addEventListener('click', function () {
+        markNotificationRead(id);
+      });
+      row.appendChild(checkBtn);
+      npListEl.appendChild(row);
+    });
   }
 
   function matchesSearch(order, rawQuery) {
@@ -841,6 +942,7 @@
     if (!id || state.inFlightNotifs.has(id)) return;
     state.inFlightNotifs.add(id);
     renderNotifications();
+    renderNotifPopover();
 
     try {
       var res = await window.RestoApi.post('/api/kitchen/notifications/' + id + '/read', {});
@@ -853,12 +955,14 @@
         return Number(n.id) === id ? Object.assign({}, n, { is_read: true }) : n;
       });
       renderNotifications();
+      renderNotifPopover();
       renderNotifBadges();
     } catch (_err) {
       showError('Gangguan jaringan saat menandai notifikasi.');
     } finally {
       state.inFlightNotifs.delete(id);
       renderNotifications();
+      renderNotifPopover();
     }
   }
 
@@ -887,6 +991,7 @@
         });
       }
       renderNotifications();
+      renderNotifPopover();
       renderNotifBadges();
       showToast('Notifikasi berhasil ditandai dibaca.');
     } catch (_err) {
@@ -1161,11 +1266,34 @@
     });
   }
 
+  if (collapseNavBtn) {
+    collapseNavBtn.addEventListener('click', function () {
+      applySidebarCollapse(!state.sidebarCollapsed);
+    });
+  }
+
   if (bellBtn) {
-    bellBtn.addEventListener('click', function () {
+    bellBtn.addEventListener('click', function (event) {
+      event.stopPropagation();
+      toggleNotifPopover();
+    });
+  }
+
+  if (npMarkAllBtn) {
+    npMarkAllBtn.addEventListener('click', markAllNotificationsRead);
+  }
+
+  if (npViewAllBtn) {
+    npViewAllBtn.addEventListener('click', function () {
       switchTab('notifications');
     });
   }
+
+  document.addEventListener('click', function (event) {
+    if (!state.notifPopoverOpen || !notifPopoverEl) return;
+    if (notifPopoverEl.contains(event.target) || (bellBtn && bellBtn.contains(event.target))) return;
+    closeNotifPopover();
+  });
 
   if (themeBtn) {
     themeBtn.addEventListener('click', function () {
@@ -1213,6 +1341,8 @@
     if (event.key === 'Escape') {
       if (!detailDrawerEl.hidden) {
         closeOrderDetail();
+      } else if (state.notifPopoverOpen) {
+        closeNotifPopover();
       } else if (sidebarEl.classList.contains('is-open')) {
         closeNavDrawer();
       }
@@ -1233,6 +1363,7 @@
 
   // Init
   initTheme();
+  initSidebarCollapse();
   refreshActiveData(false);
   startAutoRefresh();
 })();

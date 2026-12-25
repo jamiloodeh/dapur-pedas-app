@@ -671,7 +671,7 @@ check(409, $kitchenSvc->advanceOrderStatus($cancelOrderId, 'Diterima', 9, User::
 
 $billsAfterCancel = $cashierSvc->listBills('Belum');
 $unpaidAfterCancel = $reportSvc->getDashboard()['data']['kpi']['unpaid_orders'];
-check(count($billsBeforeCancel['data']) - 1, count($billsAfterCancel['data']), 'Pesanan Dibatalkan tidak masuk daftar tagihan kasir');
+check(count($billsBeforeCancel['data']['bills']) - 1, count($billsAfterCancel['data']['bills']), 'Pesanan Dibatalkan tidak masuk daftar tagihan kasir');
 check($unpaidBeforeCancel - 1, $unpaidAfterCancel, 'Pesanan Dibatalkan tidak dihitung sebagai unpaid_orders di dashboard');
 check(409, $cashierSvc->confirmPayment($cancelOrderId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR)['status'], 'Kasir tidak bisa membayar pesanan Dibatalkan (409)');
 

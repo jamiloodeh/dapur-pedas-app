@@ -41,6 +41,11 @@ set_exception_handler(static function (Throwable $e) use ($appConfig): void {
         'line' => $e->getLine(),
     ]);
 
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, '[ERROR] ' . $e::class . ': ' . $e->getMessage() . "\n");
+        exit(1);
+    }
+
     $payload = [
         'ok' => false,
         'error' => $appConfig['debug']

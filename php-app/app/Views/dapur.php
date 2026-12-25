@@ -54,6 +54,14 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
       </button>
     </div>
 
+    <button type="button" id="collapse-nav-btn" class="nav-btn nav-collapse-btn" aria-label="Perkecil menu"
+      aria-expanded="true" data-tip="Perkecil menu">
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"></path>
+      </svg>
+      <span id="collapse-nav-label" class="nav-label">Perkecil menu</span>
+    </button>
+
     <div class="sidebar-nav" role="tablist" aria-label="Bagian Dapur">
       <button type="button" id="tab-queue" class="nav-btn is-active" role="tab" aria-selected="true"
         aria-controls="panel-queue" data-tab="queue">
@@ -124,15 +132,15 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
       </div>
 
       <div class="topbar-actions">
-        <button type="button" id="refresh-btn" class="btn btn-secondary" aria-label="Muat ulang data sekarang">
+        <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Muat ulang data sekarang">
           <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
             <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path>
             <path d="M21 3v5h-5"></path>
           </svg>
-          <span class="action-label"></span></span>
         </button>
 
-        <button type="button" id="bell-btn" class="btn btn-secondary" aria-label="Buka notifikasi">
+        <button type="button" id="bell-btn" class="btn btn-secondary" aria-label="Buka notifikasi"
+          aria-expanded="false" aria-controls="notif-popover">
           <svg class="icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
             <path
               d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326">
@@ -151,6 +159,17 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
         </button>
       </div>
     </header>
+
+    <div id="notif-popover" class="np-popover glass-surface" role="dialog" aria-label="Notifikasi" hidden>
+      <div class="np-head">
+        <strong>Notifikasi</strong>
+        <div class="np-head-actions">
+          <button type="button" id="np-mark-all-btn" class="np-btn">Tandai semua</button>
+        </div>
+      </div>
+      <div id="np-list" class="np-list"></div>
+      <button type="button" id="np-view-all-btn" class="np-footer-btn">Lihat semua notifikasi</button>
+    </div>
 
     <main class="main-content">
       <div id="global-alert" class="alert alert-error" role="alert" aria-live="polite" hidden>
