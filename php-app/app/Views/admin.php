@@ -18,670 +18,723 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
 ?>
 <!doctype html>
 <html lang="id">
+
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="csrf-token" content="<?= $safeCsrf ?>">
-  <title>Workspace Admin — <?= $safeRestaurant ?></title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Roboto+Mono:wght@600&display=swap">
-  <link rel="stylesheet" href="/assets/css/admin.css">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="<?= $safeCsrf ?>">
+    <title>Workspace Admin — <?= $safeRestaurant ?></title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Roboto+Mono:wght@600&display=swap">
+    <link rel="stylesheet" href="/assets/css/admin.css">
 </head>
+
 <body class="admin-app" data-theme="light" data-restaurant="<?= $safeRestaurant ?>">
-  <div id="nav-scrim" class="scrim no-print" hidden></div>
+    <div id="nav-scrim" class="scrim no-print" hidden></div>
 
-  <aside id="sidebar" class="sidebar glass-surface no-print" aria-label="Navigasi Admin">
-    <div class="sidebar-brand">
-      <span class="brand-mark" aria-hidden="true">
-        <svg class="icon" viewBox="0 0 24 24">
-          <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4"></path>
-        </svg>
-      </span>
-      <div class="brand-copy">
-        <strong id="sidebar-brand-name" class="brand-name"><?= $safeRestaurant ?></strong>
-        <span class="brand-role">Workspace Admin</span>
-      </div>
-      <button type="button" id="close-nav-btn" class="btn btn-icon btn-close-nav" aria-label="Tutup menu">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M18 6 6 18M6 6l12 12"></path>
-        </svg>
-      </button>
-    </div>
-
-    <div class="sidebar-nav" role="tablist" aria-label="Bagian Admin">
-      <span class="nav-group">Ringkasan</span>
-      <button type="button" id="tab-dashboard" class="nav-btn is-active" role="tab" aria-selected="true" aria-controls="panel-dashboard" data-tab="dashboard">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1zM15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1zM4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z"></path>
-        </svg>
-        <span class="nav-label">Dashboard</span>
-      </button>
-
-      <button type="button" id="tab-reports" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-reports" data-tab="reports">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3"></path>
-        </svg>
-        <span class="nav-label">Laporan</span>
-      </button>
-
-      <span class="nav-group">Katalog</span>
-      <button type="button" id="tab-menus" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-menus" data-tab="menus">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"></path>
-        </svg>
-        <span class="nav-label">Menu</span>
-      </button>
-
-      <button type="button" id="tab-categories" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-categories" data-tab="categories">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1zM2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193M10 6.5a.5.5 0 1 0 1 0a.5.5 0 1 0 -1 0"></path>
-        </svg>
-        <span class="nav-label">Kategori</span>
-      </button>
-
-      <button type="button" id="tab-spice" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-spice" data-tab="spice">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path>
-        </svg>
-        <span class="nav-label">Level pedas</span>
-      </button>
-
-      <button type="button" id="tab-addons" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-addons" data-tab="addons">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M8 12h8M12 8v8"></path>
-        </svg>
-        <span class="nav-label">Add-on</span>
-      </button>
-
-      <span class="nav-group">Operasional</span>
-      <button type="button" id="tab-tables" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-tables" data-tab="tables">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M4 3h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM17 3h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM4 16h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1"></path>
-        </svg>
-        <span class="nav-label">Meja &amp; QR</span>
-      </button>
-
-      <button type="button" id="tab-staff" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-staff" data-tab="staff">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"></path>
-        </svg>
-        <span class="nav-label">Staf</span>
-      </button>
-
-      <button type="button" id="tab-settings" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-settings" data-tab="settings">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"></path>
-        </svg>
-        <span class="nav-label">Pengaturan</span>
-      </button>
-
-      <button type="button" id="tab-notifications" class="nav-btn" role="tab" aria-selected="false" aria-controls="panel-notifications" data-tab="notifications">
-        <svg class="icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path>
-        </svg>
-        <span class="nav-label">Notifikasi</span>
-        <span id="nav-notif-badge" class="count-badge count-badge-magenta" hidden>0</span>
-      </button>
-    </div>
-
-    <div class="sidebar-footer">
-      <div class="user-card">
-        <span class="user-avatar" aria-hidden="true">
-          <svg class="icon" viewBox="0 0 24 24">
-            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
-            <circle cx="12" cy="7" r="4"></circle>
-          </svg>
-        </span>
-        <div class="user-meta">
-          <strong id="sidebar-user-name" class="user-name"><?= $safeUserName ?></strong>
-          <span class="user-role"><?= $safeUserRole ?></span>
-        </div>
-      </div>
-      <button type="button" id="logout-btn" class="btn btn-danger btn-block">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M16 17l5-5-5-5M21 12H9M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
-        </svg>
-        <span id="logout-label">Keluar</span>
-      </button>
-    </div>
-  </aside>
-
-  <div class="shell no-print">
-    <header class="topbar glass-surface">
-      <div class="topbar-left">
-        <button type="button" id="open-nav-btn" class="btn btn-icon burger-btn" aria-label="Buka menu navigasi" aria-controls="sidebar" aria-expanded="false">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M4 6h16M4 12h16M4 18h16"></path>
-          </svg>
-        </button>
-        <div class="topbar-heading">
-          <h1 id="page-title" class="page-title">Dashboard</h1>
-          <span id="last-updated" class="sync-text" aria-live="polite">Memuat data...</span>
-        </div>
-      </div>
-
-      <div class="topbar-actions">
-        <button type="button" id="refresh-btn" class="btn btn-secondary" aria-label="Muat ulang data sekarang">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path>
-            <path d="M21 3v5h-5"></path>
-          </svg>
-          <span class="action-label">Muat ulang</span>
-        </button>
-
-        <button type="button" id="bell-btn" class="btn btn-secondary" aria-label="Buka notifikasi">
-          <svg class="icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path>
-          </svg>
-          <span id="header-notif-badge" class="count-badge count-badge-magenta" hidden>0</span>
-        </button>
-
-        <button type="button" id="theme-btn" class="btn btn-icon" aria-label="Ganti tema terang atau gelap" aria-pressed="false">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"></path>
-          </svg>
-        </button>
-      </div>
-    </header>
-
-    <main class="main-content">
-      <div id="global-alert" class="alert alert-error" role="alert" aria-live="polite" hidden>
-        <svg class="icon alert-icon" aria-hidden="true" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="12" y1="8" x2="12" y2="12"></line>
-          <line x1="12" y1="16" x2="12.01" y2="16"></line>
-        </svg>
-        <span id="global-alert-text"></span>
-        <button type="button" id="global-alert-close" class="btn-alert-close" aria-label="Tutup pesan">
-          <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M18 6 6 18M6 6l12 12"></path>
-          </svg>
-        </button>
-      </div>
-
-      <div id="status-toast" class="toast" role="status" aria-live="polite" hidden></div>
-
-      <!-- TAB 1: DASHBOARD -->
-      <section id="panel-dashboard" class="tab-panel" role="tabpanel" aria-labelledby="tab-dashboard">
-        <div id="dash-loading" class="empty-state">
-          <span class="spinner" aria-hidden="true"></span>
-          <strong>Memuat ringkasan dashboard...</strong>
-        </div>
-
-        <div id="dash-content" class="stack-lg" hidden>
-          <div class="stats-grid">
-            <div class="stat-card stat-cyan">
-              <span class="stat-label">Pendapatan hari ini</span>
-              <strong id="kpi-revenue" class="stat-value stat-value-money">Rp 0</strong>
+    <aside id="sidebar" class="sidebar glass-surface no-print" aria-label="Navigasi Admin">
+        <div class="sidebar-brand">
+            <span class="brand-mark" aria-hidden="true">
+                <svg class="icon" viewBox="0 0 24 24">
+                    <path
+                        d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4">
+                    </path>
+                </svg>
+            </span>
+            <div class="brand-copy">
+                <strong id="sidebar-brand-name" class="brand-name"><?= $safeRestaurant ?></strong>
+                <span class="brand-role">Workspace Admin</span>
             </div>
-            <div class="stat-card stat-ok">
-              <span class="stat-label">Transaksi lunas</span>
-              <strong id="kpi-trx" class="stat-value">0</strong>
-            </div>
-            <div class="stat-card stat-info">
-              <span class="stat-label">Pesanan aktif</span>
-              <strong id="kpi-active-orders" class="stat-value">0</strong>
-            </div>
-            <div class="stat-card stat-warn">
-              <span class="stat-label">Belum dibayar</span>
-              <strong id="kpi-unpaid" class="stat-value">0</strong>
-            </div>
-            <div class="stat-card stat-accent">
-              <span class="stat-label">Meja aktif</span>
-              <strong id="kpi-tables" class="stat-value">0 / 0</strong>
-            </div>
-          </div>
-
-          <div class="two-col-grid">
-            <article class="panel-card">
-              <h2 class="card-section-title">Antrean Dapur Saat Ini</h2>
-              <div class="queue-mini-grid">
-                <div class="mini-stat">
-                  <span>Menunggu</span>
-                  <strong id="q-menunggu">0</strong>
-                </div>
-                <div class="mini-stat">
-                  <span>Diterima</span>
-                  <strong id="q-diterima">0</strong>
-                </div>
-                <div class="mini-stat">
-                  <span>Diproses</span>
-                  <strong id="q-diproses">0</strong>
-                </div>
-                <div class="mini-stat">
-                  <span>Siap</span>
-                  <strong id="q-siap">0</strong>
-                </div>
-              </div>
-            </article>
-
-            <article class="panel-card">
-              <h2 class="card-section-title">Pembayaran Hari Ini per Metode</h2>
-              <div id="dash-methods" class="bars-list"></div>
-            </article>
-          </div>
-
-          <p id="dash-note" class="info-note" hidden></p>
-        </div>
-      </section>
-
-      <!-- TAB 2: MENU -->
-      <section id="panel-menus" class="tab-panel" role="tabpanel" aria-labelledby="tab-menus" hidden>
-        <div class="toolbar">
-          <div class="search-wrap">
-            <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input type="search" id="menu-search" class="input-control" placeholder="Cari nama atau deskripsi menu..." aria-label="Cari menu">
-          </div>
-          <button type="button" id="add-menu-btn" class="btn btn-primary">
-            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M5 12h14M12 5v14"></path>
-            </svg>
-            <span>Tambah Menu</span>
-          </button>
-        </div>
-
-        <div id="menu-cat-chips" class="chips-row" role="group" aria-label="Filter kategori menu"></div>
-
-        <div id="menus-loading" class="empty-state" hidden>
-          <span class="spinner" aria-hidden="true"></span>
-          <strong>Memuat katalog menu...</strong>
-        </div>
-
-        <div id="menus-empty" class="empty-state" hidden>
-          <strong>Belum ada menu yang cocok</strong>
-          <p>Tambahkan menu baru atau ubah kata kunci pencarian.</p>
-        </div>
-
-        <div id="menus-grid" class="cards-grid"></div>
-      </section>
-
-      <!-- TAB 3: KATEGORI -->
-      <section id="panel-categories" class="tab-panel" role="tabpanel" aria-labelledby="tab-categories" hidden>
-        <div class="section-bar">
-          <div>
-            <h2 class="section-title">Daftar Kategori</h2>
-            <p class="section-subtitle">Kelompok menu yang ditampilkan kepada pelanggan.</p>
-          </div>
-          <button type="button" id="add-category-btn" class="btn btn-primary">
-            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M5 12h14M12 5v14"></path>
-            </svg>
-            <span>Tambah Kategori</span>
-          </button>
-        </div>
-
-        <div id="categories-empty" class="empty-state" hidden>
-          <strong>Belum ada kategori</strong>
-          <p>Tambahkan kategori sebelum membuat menu baru.</p>
-        </div>
-
-        <div id="categories-grid" class="cards-grid"></div>
-      </section>
-
-      <!-- TAB 4: LEVEL PEDAS -->
-      <section id="panel-spice" class="tab-panel" role="tabpanel" aria-labelledby="tab-spice" hidden>
-        <div class="section-bar">
-          <div>
-            <h2 class="section-title">Level Pedas</h2>
-            <p class="section-subtitle">Pilihan tingkat kepedasan dan tambahan harga.</p>
-          </div>
-          <button type="button" id="add-spice-btn" class="btn btn-primary">
-            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M5 12h14M12 5v14"></path>
-            </svg>
-            <span>Tambah Level</span>
-          </button>
-        </div>
-
-        <div id="spice-empty" class="empty-state" hidden>
-          <strong>Belum ada level pedas</strong>
-          <p>Tambahkan opsi level pedas untuk pelanggan.</p>
-        </div>
-
-        <div id="spice-grid" class="cards-grid"></div>
-      </section>
-
-      <!-- TAB 5: ADD-ON -->
-      <section id="panel-addons" class="tab-panel" role="tabpanel" aria-labelledby="tab-addons" hidden>
-        <div class="section-bar">
-          <div>
-            <h2 class="section-title">Add-on &amp; Topping</h2>
-            <p class="section-subtitle">Tambahan menu berbayar yang dapat dipilih pelanggan.</p>
-          </div>
-          <button type="button" id="add-addon-btn" class="btn btn-primary">
-            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M5 12h14M12 5v14"></path>
-            </svg>
-            <span>Tambah Add-on</span>
-          </button>
-        </div>
-
-        <div id="addons-empty" class="empty-state" hidden>
-          <strong>Belum ada add-on</strong>
-          <p>Tambahkan topping atau add-on untuk melengkapi menu.</p>
-        </div>
-
-        <div id="addons-grid" class="cards-grid"></div>
-      </section>
-
-      <!-- TAB 6: MEJA & QR -->
-      <section id="panel-tables" class="tab-panel" role="tabpanel" aria-labelledby="tab-tables" hidden>
-        <div class="toolbar">
-          <div class="search-wrap">
-            <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input type="search" id="table-search" class="input-control" placeholder="Cari nomor atau label meja..." aria-label="Cari meja">
-          </div>
-          <div class="toolbar-actions">
-            <button type="button" id="print-all-qr-btn" class="btn btn-secondary">
-              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M6 9V2h12v7"></path>
-                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-                <rect x="6" y="14" width="12" height="8"></rect>
-              </svg>
-              <span>Cetak Semua QR</span>
+            <button type="button" id="close-nav-btn" class="btn btn-icon btn-close-nav" aria-label="Tutup menu">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M18 6 6 18M6 6l12 12"></path>
+                </svg>
             </button>
-            <button type="button" id="add-table-btn" class="btn btn-primary">
-              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-                <path d="M5 12h14M12 5v14"></path>
-              </svg>
-              <span>Tambah Meja</span>
+        </div>
+
+        <div class="sidebar-nav" role="tablist" aria-label="Bagian Admin">
+            <span class="nav-group">Ringkasan</span>
+            <button type="button" id="tab-dashboard" class="nav-btn is-active" role="tab" aria-selected="true"
+                aria-controls="panel-dashboard" data-tab="dashboard">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1zM15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-7a1 1 0 0 1 1 -1zM4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-5a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1z">
+                    </path>
+                </svg>
+                <span class="nav-label">Dashboard</span>
             </button>
-          </div>
+
+            <button type="button" id="tab-reports" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-reports" data-tab="reports">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M3 3v16a2 2 0 0 0 2 2h16M18 17V9M13 17V5M8 17v-3"></path>
+                </svg>
+                <span class="nav-label">Laporan</span>
+            </button>
+
+            <span class="nav-group">Katalog</span>
+            <button type="button" id="tab-menus" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-menus" data-tab="menus">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7">
+                    </path>
+                </svg>
+                <span class="nav-label">Menu</span>
+            </button>
+
+            <button type="button" id="tab-categories" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-categories" data-tab="categories">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1zM2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193M10 6.5a.5.5 0 1 0 1 0a.5.5 0 1 0 -1 0">
+                    </path>
+                </svg>
+                <span class="nav-label">Kategori</span>
+            </button>
+
+            <button type="button" id="tab-spice" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-spice" data-tab="spice">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z">
+                    </path>
+                </svg>
+                <span class="nav-label">Level pedas</span>
+            </button>
+
+            <button type="button" id="tab-addons" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-addons" data-tab="addons">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M8 12h8M12 8v8"></path>
+                </svg>
+                <span class="nav-label">Add-on</span>
+            </button>
+
+            <span class="nav-group">Operasional</span>
+            <button type="button" id="tab-tables" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-tables" data-tab="tables">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M4 3h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM17 3h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM4 16h3a1 1 0 0 1 1 1v3a1 1 0 0 1 -1 1h-3a1 1 0 0 1 -1 -1v-3a1 1 0 0 1 1 -1zM21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1">
+                    </path>
+                </svg>
+                <span class="nav-label">Meja &amp; QR</span>
+            </button>
+
+            <button type="button" id="tab-staff" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-staff" data-tab="staff">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.128a4 4 0 0 1 0 7.744M22 21v-2a4 4 0 0 0-3-3.87M5 7a4 4 0 1 0 8 0a4 4 0 1 0 -8 0">
+                    </path>
+                </svg>
+                <span class="nav-label">Staf</span>
+            </button>
+
+            <button type="button" id="tab-settings" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-settings" data-tab="settings">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0">
+                    </path>
+                </svg>
+                <span class="nav-label">Pengaturan</span>
+            </button>
+
+            <button type="button" id="tab-notifications" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-notifications" data-tab="notifications">
+                <svg class="icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
+                    <path
+                        d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326">
+                    </path>
+                </svg>
+                <span class="nav-label">Notifikasi</span>
+                <span id="nav-notif-badge" class="count-badge count-badge-magenta" hidden>0</span>
+            </button>
         </div>
 
-        <div id="tables-loading" class="empty-state" hidden>
-          <span class="spinner" aria-hidden="true"></span>
-          <strong>Memuat daftar meja &amp; QR...</strong>
-        </div>
-
-        <div id="tables-empty" class="empty-state" hidden>
-          <strong>Belum ada meja</strong>
-          <p>Tambahkan meja untuk membuat kode QR pemesanan.</p>
-        </div>
-
-        <div id="tables-grid" class="cards-grid qr-cards-grid"></div>
-      </section>
-
-      <!-- TAB 7: STAF -->
-      <section id="panel-staff" class="tab-panel" role="tabpanel" aria-labelledby="tab-staff" hidden>
-        <div class="toolbar">
-          <div class="search-wrap">
-            <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input type="search" id="staff-search" class="input-control" placeholder="Cari nama atau username staf..." aria-label="Cari staf">
-          </div>
-          <button type="button" id="add-staff-btn" class="btn btn-primary">
-            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M5 12h14M12 5v14"></path>
-            </svg>
-            <span>Tambah Staf</span>
-          </button>
-        </div>
-
-        <div class="chips-row" role="group" aria-label="Filter peran staf">
-          <button type="button" class="chip-btn is-active" data-role-filter="">Semua</button>
-          <button type="button" class="chip-btn" data-role-filter="Admin">Admin</button>
-          <button type="button" class="chip-btn" data-role-filter="Kasir">Kasir</button>
-          <button type="button" class="chip-btn" data-role-filter="Dapur">Dapur</button>
-        </div>
-
-        <div id="staff-loading" class="empty-state" hidden>
-          <span class="spinner" aria-hidden="true"></span>
-          <strong>Memuat akun staf...</strong>
-        </div>
-
-        <div id="staff-empty" class="empty-state" hidden>
-          <strong>Tidak ada akun staf yang cocok</strong>
-          <p>Tambahkan staf baru atau ubah filter pencarian.</p>
-        </div>
-
-        <div id="staff-grid" class="cards-grid"></div>
-      </section>
-
-      <!-- TAB 8: LAPORAN -->
-      <section id="panel-reports" class="tab-panel" role="tabpanel" aria-labelledby="tab-reports" hidden>
-        <div class="section-bar">
-          <div class="chips-row" role="group" aria-label="Pilih periode laporan">
-            <button type="button" class="chip-btn is-active" data-report-period="daily">Harian</button>
-            <button type="button" class="chip-btn" data-report-period="weekly">Mingguan</button>
-            <button type="button" class="chip-btn" data-report-period="monthly">Bulanan</button>
-          </div>
-          <span id="report-range-label" class="sync-text"></span>
-        </div>
-
-        <div id="report-loading" class="empty-state" hidden>
-          <span class="spinner" aria-hidden="true"></span>
-          <strong>Memuat laporan penjualan...</strong>
-        </div>
-
-        <div id="report-content" class="stack-lg" hidden>
-          <div class="stats-grid stats-grid-3">
-            <div class="stat-card stat-cyan">
-              <span class="stat-label">Total pendapatan</span>
-              <strong id="rep-revenue" class="stat-value stat-value-money">Rp 0</strong>
+        <div class="sidebar-footer">
+            <div class="user-card">
+                <span class="user-avatar" aria-hidden="true">
+                    <svg class="icon" viewBox="0 0 24 24">
+                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="12" cy="7" r="4"></circle>
+                    </svg>
+                </span>
+                <div class="user-meta">
+                    <strong id="sidebar-user-name" class="user-name"><?= $safeUserName ?></strong>
+                    <span class="user-role"><?= $safeUserRole ?></span>
+                </div>
             </div>
-            <div class="stat-card stat-ok">
-              <span class="stat-label">Total transaksi</span>
-              <strong id="rep-trx" class="stat-value">0</strong>
+            <button type="button" id="logout-btn" class="btn btn-danger btn-block">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M16 17l5-5-5-5M21 12H9M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                </svg>
+                <span id="logout-label">Keluar</span>
+            </button>
+        </div>
+    </aside>
+
+    <div class="shell no-print">
+        <header class="topbar glass-surface">
+            <div class="topbar-left">
+                <button type="button" id="open-nav-btn" class="btn btn-icon burger-btn" aria-label="Buka menu navigasi"
+                    aria-controls="sidebar" aria-expanded="false">
+                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
+                </button>
+                <div class="topbar-heading">
+                    <h1 id="page-title" class="page-title">Dashboard</h1>
+                    <span id="last-updated" class="sync-text" aria-live="polite">Memuat data...</span>
+                </div>
             </div>
-            <div class="stat-card stat-info">
-              <span class="stat-label">Rata-rata transaksi</span>
-              <strong id="rep-avg" class="stat-value stat-value-money">Rp 0</strong>
+
+            <div class="topbar-actions">
+                <button type="button" id="refresh-btn" class="btn btn-secondary" aria-label="Muat ulang data sekarang">
+                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path>
+                        <path d="M21 3v5h-5"></path>
+                    </svg>
+                    <span class="action-label"></span>
+                </button>
+
+                <button type="button" id="bell-btn" class="btn btn-secondary" aria-label="Buka notifikasi">
+                    <svg class="icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
+                        <path
+                            d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326">
+                        </path>
+                    </svg>
+                    <span id="header-notif-badge" class="count-badge count-badge-magenta" hidden>0</span>
+                </button>
+
+                <button type="button" id="theme-btn" class="btn btn-icon" aria-label="Ganti tema terang atau gelap"
+                    aria-pressed="false">
+                    <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                        <path
+                            d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2">
+                        </path>
+                    </svg>
+                </button>
             </div>
-          </div>
+        </header>
 
-          <div class="two-col-grid">
-            <article class="panel-card">
-              <h2 class="card-section-title">Metode Pembayaran</h2>
-              <div id="rep-methods" class="bars-list"></div>
-            </article>
-
-            <article class="panel-card">
-              <h2 class="card-section-title">Menu Terlaris</h2>
-              <div id="rep-top-menus" class="rank-list"></div>
-            </article>
-          </div>
-
-          <article class="panel-card">
-            <h2 class="card-section-title">Daftar Transaksi Lunas</h2>
-            <div id="rep-transactions-empty" class="empty-inline" hidden>Belum ada transaksi lunas pada periode ini.</div>
-            <div id="rep-transactions-wrap" class="table-wrap">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>No. Transaksi</th>
-                    <th>No. Pesanan</th>
-                    <th>Metode</th>
-                    <th>Waktu</th>
-                    <th class="text-right">Total</th>
-                  </tr>
-                </thead>
-                <tbody id="rep-transactions-body"></tbody>
-              </table>
+        <main class="main-content">
+            <div id="global-alert" class="alert alert-error" role="alert" aria-live="polite" hidden>
+                <svg class="icon alert-icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                </svg>
+                <span id="global-alert-text"></span>
+                <button type="button" id="global-alert-close" class="btn-alert-close" aria-label="Tutup pesan">
+                    <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M18 6 6 18M6 6l12 12"></path>
+                    </svg>
+                </button>
             </div>
-          </article>
 
-          <p id="rep-note" class="info-note" hidden></p>
-        </div>
-      </section>
+            <div id="status-toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-      <!-- TAB 9: PENGATURAN -->
-      <section id="panel-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
-        <div id="settings-loading" class="empty-state" hidden>
-          <span class="spinner" aria-hidden="true"></span>
-          <strong>Memuat pengaturan...</strong>
-        </div>
+            <!-- TAB 1: DASHBOARD -->
+            <section id="panel-dashboard" class="tab-panel" role="tabpanel" aria-labelledby="tab-dashboard">
+                <div id="dash-loading" class="empty-state">
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat ringkasan dashboard...</strong>
+                </div>
 
-        <div id="settings-content" class="settings-grid" hidden>
-          <article class="panel-card">
-            <h2 class="card-section-title">Identitas Restoran &amp; Struk</h2>
-            <form id="settings-form" class="form-stack" novalidate>
-              <div id="settings-alert" class="alert alert-error" role="alert" hidden></div>
-              <label class="field-group">
-                <span class="field-label">Nama restoran</span>
-                <input type="text" id="set-name" class="input-control" maxlength="120" required>
-              </label>
-              <label class="field-group">
-                <span class="field-label">Alamat restoran</span>
-                <textarea id="set-address" class="input-control textarea-control" rows="3"></textarea>
-              </label>
-              <label class="field-group">
-                <span class="field-label">Catatan kaki struk</span>
-                <textarea id="set-receipt-note" class="input-control textarea-control" rows="2"></textarea>
-              </label>
-              <button type="submit" id="settings-save-btn" class="btn btn-primary">Simpan Pengaturan</button>
-            </form>
-          </article>
+                <div id="dash-content" class="stack-lg" hidden>
+                    <div class="stats-grid">
+                        <div class="stat-card stat-cyan">
+                            <span class="stat-label">Pendapatan hari ini</span>
+                            <strong id="kpi-revenue" class="stat-value stat-value-money">Rp 0</strong>
+                        </div>
+                        <div class="stat-card stat-ok">
+                            <span class="stat-label">Transaksi lunas</span>
+                            <strong id="kpi-trx" class="stat-value">0</strong>
+                        </div>
+                        <div class="stat-card stat-info">
+                            <span class="stat-label">Pesanan aktif</span>
+                            <strong id="kpi-active-orders" class="stat-value">0</strong>
+                        </div>
+                        <div class="stat-card stat-warn">
+                            <span class="stat-label">Belum dibayar</span>
+                            <strong id="kpi-unpaid" class="stat-value">0</strong>
+                        </div>
+                        <div class="stat-card stat-accent">
+                            <span class="stat-label">Meja aktif</span>
+                            <strong id="kpi-tables" class="stat-value">0 / 0</strong>
+                        </div>
+                    </div>
 
-          <article class="panel-card">
-            <h2 class="card-section-title">Profil Saya</h2>
-            <form id="profile-form" class="form-stack" novalidate>
-              <div id="profile-alert" class="alert alert-error" role="alert" hidden></div>
-              <label class="field-group">
-                <span class="field-label">Nama tampilan</span>
-                <input type="text" id="prof-name" class="input-control" maxlength="100" value="<?= $safeUserName ?>" required>
-              </label>
-              <button type="submit" id="profile-save-btn" class="btn btn-primary">Simpan Profil</button>
-            </form>
-          </article>
+                    <div class="two-col-grid">
+                        <article class="panel-card">
+                            <h2 class="card-section-title">Antrean Dapur Saat Ini</h2>
+                            <div class="queue-mini-grid">
+                                <div class="mini-stat">
+                                    <span>Menunggu</span>
+                                    <strong id="q-menunggu">0</strong>
+                                </div>
+                                <div class="mini-stat">
+                                    <span>Diterima</span>
+                                    <strong id="q-diterima">0</strong>
+                                </div>
+                                <div class="mini-stat">
+                                    <span>Diproses</span>
+                                    <strong id="q-diproses">0</strong>
+                                </div>
+                                <div class="mini-stat">
+                                    <span>Siap</span>
+                                    <strong id="q-siap">0</strong>
+                                </div>
+                            </div>
+                        </article>
 
-          <article class="panel-card">
-            <h2 class="card-section-title">Ganti Password Saya</h2>
-            <form id="password-form" class="form-stack" novalidate>
-              <div id="password-alert" class="alert alert-error" role="alert" hidden></div>
-              <label class="field-group">
-                <span class="field-label">Password lama</span>
-                <input type="password" id="pw-old" class="input-control" autocomplete="current-password" required>
-              </label>
-              <label class="field-group">
-                <span class="field-label">Password baru</span>
-                <input type="password" id="pw-new" class="input-control" autocomplete="new-password" required>
-              </label>
-              <label class="field-group">
-                <span class="field-label">Konfirmasi password baru</span>
-                <input type="password" id="pw-confirm" class="input-control" autocomplete="new-password" required>
-              </label>
-              <button type="submit" id="password-save-btn" class="btn btn-primary">Ubah Password</button>
-            </form>
-          </article>
-        </div>
-      </section>
+                        <article class="panel-card">
+                            <h2 class="card-section-title">Pembayaran Hari Ini per Metode</h2>
+                            <div id="dash-methods" class="bars-list"></div>
+                        </article>
+                    </div>
 
-      <!-- TAB 10: NOTIFIKASI -->
-      <section id="panel-notifications" class="tab-panel" role="tabpanel" aria-labelledby="tab-notifications" hidden>
-        <div class="section-bar">
-          <div>
-            <h2 class="section-title">Notifikasi Admin</h2>
-            <p class="section-subtitle">Pemberitahuan pesanan baru, selesai, dan konfirmasi pembayaran.</p>
-          </div>
-          <button type="button" id="mark-all-read-btn" class="btn btn-secondary" disabled>
-            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-              <path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"></path>
-            </svg>
-            <span>Tandai semua dibaca</span>
-          </button>
-        </div>
+                    <p id="dash-note" class="info-note" hidden></p>
+                </div>
+            </section>
 
-        <div id="notif-loading" class="empty-state" hidden>
-          <span class="spinner" aria-hidden="true"></span>
-          <strong>Memuat notifikasi...</strong>
-        </div>
+            <!-- TAB 2: MENU -->
+            <section id="panel-menus" class="tab-panel" role="tabpanel" aria-labelledby="tab-menus" hidden>
+                <div class="toolbar">
+                    <div class="search-wrap">
+                        <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="menu-search" class="input-control"
+                            placeholder="Cari nama atau deskripsi menu..." aria-label="Cari menu">
+                    </div>
+                    <button type="button" id="add-menu-btn" class="btn btn-primary">
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <path d="M5 12h14M12 5v14"></path>
+                        </svg>
+                        <span>Tambah Menu</span>
+                    </button>
+                </div>
 
-        <div id="notif-empty" class="empty-state" hidden>
-          <strong>Belum ada notifikasi</strong>
-          <p>Notifikasi aktivitas restoran akan tampil di sini.</p>
-        </div>
+                <div id="menu-cat-chips" class="chips-row" role="group" aria-label="Filter kategori menu"></div>
 
-        <div id="notif-list" class="notif-list"></div>
-      </section>
-    </main>
-  </div>
+                <div id="menus-loading" class="empty-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat katalog menu...</strong>
+                </div>
 
-  <!-- Shared Drawer Scrim -->
-  <div id="drawer-scrim" class="scrim scrim-dialog no-print" hidden></div>
+                <div id="menus-empty" class="empty-state" hidden>
+                    <strong>Belum ada menu yang cocok</strong>
+                    <p>Tambahkan menu baru atau ubah kata kunci pencarian.</p>
+                </div>
 
-  <!-- Side Form Drawer -->
-  <aside id="form-drawer" class="side-drawer no-print" role="dialog" aria-modal="true" aria-labelledby="form-drawer-title" hidden>
-    <div class="drawer-header">
-      <div>
-        <p id="form-drawer-subtitle" class="drawer-subtitle">Formulir</p>
-        <h2 id="form-drawer-title" class="drawer-title">-</h2>
-      </div>
-      <button type="button" id="form-drawer-close" class="btn btn-icon" aria-label="Tutup panel">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M18 6 6 18M6 6l12 12"></path>
-        </svg>
-      </button>
+                <div id="menus-grid" class="cards-grid"></div>
+            </section>
+
+            <!-- TAB 3: KATEGORI -->
+            <section id="panel-categories" class="tab-panel" role="tabpanel" aria-labelledby="tab-categories" hidden>
+                <div class="section-bar">
+                    <div>
+                        <h2 class="section-title">Daftar Kategori</h2>
+                        <p class="section-subtitle">Kelompok menu yang ditampilkan kepada pelanggan.</p>
+                    </div>
+                    <button type="button" id="add-category-btn" class="btn btn-primary">
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <path d="M5 12h14M12 5v14"></path>
+                        </svg>
+                        <span>Tambah Kategori</span>
+                    </button>
+                </div>
+
+                <div id="categories-empty" class="empty-state" hidden>
+                    <strong>Belum ada kategori</strong>
+                    <p>Tambahkan kategori sebelum membuat menu baru.</p>
+                </div>
+
+                <div id="categories-grid" class="cards-grid"></div>
+            </section>
+
+            <!-- TAB 4: LEVEL PEDAS -->
+            <section id="panel-spice" class="tab-panel" role="tabpanel" aria-labelledby="tab-spice" hidden>
+                <div class="section-bar">
+                    <div>
+                        <h2 class="section-title">Level Pedas</h2>
+                        <p class="section-subtitle">Pilihan tingkat kepedasan dan tambahan harga.</p>
+                    </div>
+                    <button type="button" id="add-spice-btn" class="btn btn-primary">
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <path d="M5 12h14M12 5v14"></path>
+                        </svg>
+                        <span>Tambah Level</span>
+                    </button>
+                </div>
+
+                <div id="spice-empty" class="empty-state" hidden>
+                    <strong>Belum ada level pedas</strong>
+                    <p>Tambahkan opsi level pedas untuk pelanggan.</p>
+                </div>
+
+                <div id="spice-grid" class="cards-grid"></div>
+            </section>
+
+            <!-- TAB 5: ADD-ON -->
+            <section id="panel-addons" class="tab-panel" role="tabpanel" aria-labelledby="tab-addons" hidden>
+                <div class="section-bar">
+                    <div>
+                        <h2 class="section-title">Add-on &amp; Topping</h2>
+                        <p class="section-subtitle">Tambahan menu berbayar yang dapat dipilih pelanggan.</p>
+                    </div>
+                    <button type="button" id="add-addon-btn" class="btn btn-primary">
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <path d="M5 12h14M12 5v14"></path>
+                        </svg>
+                        <span>Tambah Add-on</span>
+                    </button>
+                </div>
+
+                <div id="addons-empty" class="empty-state" hidden>
+                    <strong>Belum ada add-on</strong>
+                    <p>Tambahkan topping atau add-on untuk melengkapi menu.</p>
+                </div>
+
+                <div id="addons-grid" class="cards-grid"></div>
+            </section>
+
+            <!-- TAB 6: MEJA & QR -->
+            <section id="panel-tables" class="tab-panel" role="tabpanel" aria-labelledby="tab-tables" hidden>
+                <div class="toolbar">
+                    <div class="search-wrap">
+                        <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="table-search" class="input-control"
+                            placeholder="Cari nomor atau label meja..." aria-label="Cari meja">
+                    </div>
+                    <div class="toolbar-actions">
+                        <button type="button" id="print-all-qr-btn" class="btn btn-secondary">
+                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M6 9V2h12v7"></path>
+                                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2">
+                                </path>
+                                <rect x="6" y="14" width="12" height="8"></rect>
+                            </svg>
+                            <span>Cetak Semua QR</span>
+                        </button>
+                        <button type="button" id="add-table-btn" class="btn btn-primary">
+                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M5 12h14M12 5v14"></path>
+                            </svg>
+                            <span>Tambah Meja</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="tables-loading" class="empty-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat daftar meja &amp; QR...</strong>
+                </div>
+
+                <div id="tables-empty" class="empty-state" hidden>
+                    <strong>Belum ada meja</strong>
+                    <p>Tambahkan meja untuk membuat kode QR pemesanan.</p>
+                </div>
+
+                <div id="tables-grid" class="cards-grid qr-cards-grid"></div>
+            </section>
+
+            <!-- TAB 7: STAF -->
+            <section id="panel-staff" class="tab-panel" role="tabpanel" aria-labelledby="tab-staff" hidden>
+                <div class="toolbar">
+                    <div class="search-wrap">
+                        <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="staff-search" class="input-control"
+                            placeholder="Cari nama atau username staf..." aria-label="Cari staf">
+                    </div>
+                    <button type="button" id="add-staff-btn" class="btn btn-primary">
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <path d="M5 12h14M12 5v14"></path>
+                        </svg>
+                        <span>Tambah Staf</span>
+                    </button>
+                </div>
+
+                <div class="chips-row" role="group" aria-label="Filter peran staf">
+                    <button type="button" class="chip-btn is-active" data-role-filter="">Semua</button>
+                    <button type="button" class="chip-btn" data-role-filter="Admin">Admin</button>
+                    <button type="button" class="chip-btn" data-role-filter="Kasir">Kasir</button>
+                    <button type="button" class="chip-btn" data-role-filter="Dapur">Dapur</button>
+                </div>
+
+                <div id="staff-loading" class="empty-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat akun staf...</strong>
+                </div>
+
+                <div id="staff-empty" class="empty-state" hidden>
+                    <strong>Tidak ada akun staf yang cocok</strong>
+                    <p>Tambahkan staf baru atau ubah filter pencarian.</p>
+                </div>
+
+                <div id="staff-grid" class="cards-grid"></div>
+            </section>
+
+            <!-- TAB 8: LAPORAN -->
+            <section id="panel-reports" class="tab-panel" role="tabpanel" aria-labelledby="tab-reports" hidden>
+                <div class="section-bar">
+                    <div class="chips-row" role="group" aria-label="Pilih periode laporan">
+                        <button type="button" class="chip-btn is-active" data-report-period="daily">Harian</button>
+                        <button type="button" class="chip-btn" data-report-period="weekly">Mingguan</button>
+                        <button type="button" class="chip-btn" data-report-period="monthly">Bulanan</button>
+                    </div>
+                    <span id="report-range-label" class="sync-text"></span>
+                </div>
+
+                <div id="report-loading" class="empty-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat laporan penjualan...</strong>
+                </div>
+
+                <div id="report-content" class="stack-lg" hidden>
+                    <div class="stats-grid stats-grid-3">
+                        <div class="stat-card stat-cyan">
+                            <span class="stat-label">Total pendapatan</span>
+                            <strong id="rep-revenue" class="stat-value stat-value-money">Rp 0</strong>
+                        </div>
+                        <div class="stat-card stat-ok">
+                            <span class="stat-label">Total transaksi</span>
+                            <strong id="rep-trx" class="stat-value">0</strong>
+                        </div>
+                        <div class="stat-card stat-info">
+                            <span class="stat-label">Rata-rata transaksi</span>
+                            <strong id="rep-avg" class="stat-value stat-value-money">Rp 0</strong>
+                        </div>
+                    </div>
+
+                    <div class="two-col-grid">
+                        <article class="panel-card">
+                            <h2 class="card-section-title">Metode Pembayaran</h2>
+                            <div id="rep-methods" class="bars-list"></div>
+                        </article>
+
+                        <article class="panel-card">
+                            <h2 class="card-section-title">Menu Terlaris</h2>
+                            <div id="rep-top-menus" class="rank-list"></div>
+                        </article>
+                    </div>
+
+                    <article class="panel-card">
+                        <h2 class="card-section-title">Daftar Transaksi Lunas</h2>
+                        <div id="rep-transactions-empty" class="empty-inline" hidden>Belum ada transaksi lunas pada
+                            periode ini.</div>
+                        <div id="rep-transactions-wrap" class="table-wrap">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>No. Transaksi</th>
+                                        <th>No. Pesanan</th>
+                                        <th>Metode</th>
+                                        <th>Waktu</th>
+                                        <th class="text-right">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="rep-transactions-body"></tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                    <p id="rep-note" class="info-note" hidden></p>
+                </div>
+            </section>
+
+            <!-- TAB 9: PENGATURAN -->
+            <section id="panel-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+                <div id="settings-loading" class="empty-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat pengaturan...</strong>
+                </div>
+
+                <div id="settings-content" class="settings-grid" hidden>
+                    <article class="panel-card">
+                        <h2 class="card-section-title">Identitas Restoran &amp; Struk</h2>
+                        <form id="settings-form" class="form-stack" novalidate>
+                            <div id="settings-alert" class="alert alert-error" role="alert" hidden></div>
+                            <label class="field-group">
+                                <span class="field-label">Nama restoran</span>
+                                <input type="text" id="set-name" class="input-control" maxlength="120" required>
+                            </label>
+                            <label class="field-group">
+                                <span class="field-label">Alamat restoran</span>
+                                <textarea id="set-address" class="input-control textarea-control" rows="3"></textarea>
+                            </label>
+                            <label class="field-group">
+                                <span class="field-label">Catatan kaki struk</span>
+                                <textarea id="set-receipt-note" class="input-control textarea-control"
+                                    rows="2"></textarea>
+                            </label>
+                            <button type="submit" id="settings-save-btn" class="btn btn-primary">Simpan
+                                Pengaturan</button>
+                        </form>
+                    </article>
+
+                    <article class="panel-card">
+                        <h2 class="card-section-title">Profil Saya</h2>
+                        <form id="profile-form" class="form-stack" novalidate>
+                            <div id="profile-alert" class="alert alert-error" role="alert" hidden></div>
+                            <label class="field-group">
+                                <span class="field-label">Nama tampilan</span>
+                                <input type="text" id="prof-name" class="input-control" maxlength="100"
+                                    value="<?= $safeUserName ?>" required>
+                            </label>
+                            <button type="submit" id="profile-save-btn" class="btn btn-primary">Simpan Profil</button>
+                        </form>
+                    </article>
+
+                    <article class="panel-card">
+                        <h2 class="card-section-title">Ganti Password Saya</h2>
+                        <form id="password-form" class="form-stack" novalidate>
+                            <div id="password-alert" class="alert alert-error" role="alert" hidden></div>
+                            <label class="field-group">
+                                <span class="field-label">Password lama</span>
+                                <input type="password" id="pw-old" class="input-control" autocomplete="current-password"
+                                    required>
+                            </label>
+                            <label class="field-group">
+                                <span class="field-label">Password baru</span>
+                                <input type="password" id="pw-new" class="input-control" autocomplete="new-password"
+                                    required>
+                            </label>
+                            <label class="field-group">
+                                <span class="field-label">Konfirmasi password baru</span>
+                                <input type="password" id="pw-confirm" class="input-control" autocomplete="new-password"
+                                    required>
+                            </label>
+                            <button type="submit" id="password-save-btn" class="btn btn-primary">Ubah Password</button>
+                        </form>
+                    </article>
+                </div>
+            </section>
+
+            <!-- TAB 10: NOTIFIKASI -->
+            <section id="panel-notifications" class="tab-panel" role="tabpanel" aria-labelledby="tab-notifications"
+                hidden>
+                <div class="section-bar">
+                    <div>
+                        <h2 class="section-title">Notifikasi Admin</h2>
+                        <p class="section-subtitle">Pemberitahuan pesanan baru, selesai, dan konfirmasi pembayaran.</p>
+                    </div>
+                    <button type="button" id="mark-all-read-btn" class="btn btn-secondary" disabled>
+                        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"></path>
+                        </svg>
+                        <span>Tandai semua dibaca</span>
+                    </button>
+                </div>
+
+                <div id="notif-loading" class="empty-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat notifikasi...</strong>
+                </div>
+
+                <div id="notif-empty" class="empty-state" hidden>
+                    <strong>Belum ada notifikasi</strong>
+                    <p>Notifikasi aktivitas restoran akan tampil di sini.</p>
+                </div>
+
+                <div id="notif-list" class="notif-list"></div>
+            </section>
+        </main>
     </div>
 
-    <form id="entity-form" class="drawer-form" novalidate>
-      <div class="drawer-body">
-        <div id="form-drawer-alert" class="alert alert-error" role="alert" hidden></div>
-        <div id="form-drawer-fields" class="form-stack"></div>
-      </div>
-      <div class="drawer-footer">
-        <button type="submit" id="form-drawer-save" class="btn btn-primary btn-block">
-          <span id="form-drawer-spinner" class="spinner spinner-navy" aria-hidden="true" hidden></span>
-          <span id="form-drawer-save-label">Simpan</span>
-        </button>
-      </div>
-    </form>
-  </aside>
+    <!-- Shared Drawer Scrim -->
+    <div id="drawer-scrim" class="scrim scrim-dialog no-print" hidden></div>
 
-  <!-- In-Page Confirmation Dialog -->
-  <div id="confirm-scrim" class="scrim scrim-modal no-print" hidden></div>
-  <div id="confirm-dialog" class="modal-dialog no-print" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-desc" hidden>
-    <h2 id="confirm-title" class="modal-title">Konfirmasi</h2>
-    <p id="confirm-desc" class="modal-desc"></p>
-    <div id="confirm-alert" class="alert alert-error" role="alert" hidden></div>
-    <div class="modal-actions">
-      <button type="button" id="confirm-cancel-btn" class="btn btn-secondary">Batal</button>
-      <button type="button" id="confirm-ok-btn" class="btn btn-danger">Ya, Lanjutkan</button>
+    <!-- Side Form Drawer -->
+    <aside id="form-drawer" class="side-drawer no-print" role="dialog" aria-modal="true"
+        aria-labelledby="form-drawer-title" hidden>
+        <div class="drawer-header">
+            <div>
+                <p id="form-drawer-subtitle" class="drawer-subtitle">Formulir</p>
+                <h2 id="form-drawer-title" class="drawer-title">-</h2>
+            </div>
+            <button type="button" id="form-drawer-close" class="btn btn-icon" aria-label="Tutup panel">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M18 6 6 18M6 6l12 12"></path>
+                </svg>
+            </button>
+        </div>
+
+        <form id="entity-form" class="drawer-form" novalidate>
+            <div class="drawer-body">
+                <div id="form-drawer-alert" class="alert alert-error" role="alert" hidden></div>
+                <div id="form-drawer-fields" class="form-stack"></div>
+            </div>
+            <div class="drawer-footer">
+                <button type="submit" id="form-drawer-save" class="btn btn-primary btn-block">
+                    <span id="form-drawer-spinner" class="spinner spinner-navy" aria-hidden="true" hidden></span>
+                    <span id="form-drawer-save-label">Simpan</span>
+                </button>
+            </div>
+        </form>
+    </aside>
+
+    <!-- In-Page Confirmation Dialog -->
+    <div id="confirm-scrim" class="scrim scrim-modal no-print" hidden></div>
+    <div id="confirm-dialog" class="modal-dialog no-print" role="alertdialog" aria-modal="true"
+        aria-labelledby="confirm-title" aria-describedby="confirm-desc" hidden>
+        <h2 id="confirm-title" class="modal-title">Konfirmasi</h2>
+        <p id="confirm-desc" class="modal-desc"></p>
+        <div id="confirm-alert" class="alert alert-error" role="alert" hidden></div>
+        <div class="modal-actions">
+            <button type="button" id="confirm-cancel-btn" class="btn btn-secondary">Batal</button>
+            <button type="button" id="confirm-ok-btn" class="btn btn-danger">Ya, Lanjutkan</button>
+        </div>
     </div>
-  </div>
 
-  <!-- Printable QR Area (tampil di layar sebagai preview cetak & saat @media print) -->
-  <aside id="qr-print-drawer" class="side-drawer qr-print-drawer" role="dialog" aria-modal="true" aria-labelledby="qr-print-title" hidden>
-    <div class="drawer-header no-print">
-      <div>
-        <p class="drawer-subtitle">Pratinjau Cetak QR</p>
-        <h2 id="qr-print-title" class="drawer-title">Kode QR Meja</h2>
-      </div>
-      <button type="button" id="qr-print-close" class="btn btn-icon" aria-label="Tutup pratinjau cetak">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M18 6 6 18M6 6l12 12"></path>
-        </svg>
-      </button>
-    </div>
+    <!-- Printable QR Area (tampil di layar sebagai preview cetak & saat @media print) -->
+    <aside id="qr-print-drawer" class="side-drawer qr-print-drawer" role="dialog" aria-modal="true"
+        aria-labelledby="qr-print-title" hidden>
+        <div class="drawer-header no-print">
+            <div>
+                <p class="drawer-subtitle">Pratinjau Cetak QR</p>
+                <h2 id="qr-print-title" class="drawer-title">Kode QR Meja</h2>
+            </div>
+            <button type="button" id="qr-print-close" class="btn btn-icon" aria-label="Tutup pratinjau cetak">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M18 6 6 18M6 6l12 12"></path>
+                </svg>
+            </button>
+        </div>
 
-    <div class="drawer-body">
-      <div id="qr-print-sheet" class="qr-print-sheet"></div>
-    </div>
+        <div class="drawer-body">
+            <div id="qr-print-sheet" class="qr-print-sheet"></div>
+        </div>
 
-    <div class="drawer-footer receipt-footer-actions no-print">
-      <button type="button" id="qr-print-go" class="btn btn-primary">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-          <path d="M6 9V2h12v7"></path>
-          <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-          <rect x="6" y="14" width="12" height="8"></rect>
-        </svg>
-        <span>Cetak Sekarang</span>
-      </button>
-      <button type="button" id="qr-print-done" class="btn btn-secondary">Tutup</button>
-    </div>
-  </aside>
+        <div class="drawer-footer receipt-footer-actions no-print">
+            <button type="button" id="qr-print-go" class="btn btn-primary">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M6 9V2h12v7"></path>
+                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                    <rect x="6" y="14" width="12" height="8"></rect>
+                </svg>
+                <span>Cetak Sekarang</span>
+            </button>
+            <button type="button" id="qr-print-done" class="btn btn-secondary">Tutup</button>
+        </div>
+    </aside>
 
-  <script src="/assets/js/qrcode.js" defer></script>
-  <script src="/assets/js/api-client.js" defer></script>
-  <script src="/assets/js/admin.js" defer></script>
+    <script src="/assets/js/qrcode.js" defer></script>
+    <script src="/assets/js/api-client.js" defer></script>
+    <script src="/assets/js/admin.js" defer></script>
 </body>
+
 </html>
