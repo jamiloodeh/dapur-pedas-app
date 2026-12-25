@@ -463,6 +463,7 @@ final class CashierService
             'trx_no' => (string) ($order['trx_no'] ?? ''),
             'table_code' => $table !== null ? (string) ($table['table_code'] ?? '') : '',
             'table_label' => $table !== null ? (string) ($table['label'] ?? '') : '',
+            'table_status' => $table !== null ? (string) ($table['status'] ?? '') : '',
             'status' => (string) ($order['status'] ?? ''),
             'payment_status' => (string) ($order['payment_status'] ?? 'Lunas'),
             'total_int' => (int) ($payment['total_int'] ?? $order['total_int'] ?? 0),

@@ -359,9 +359,11 @@ return static function (string $method, string $path, array $appConfig): never {
         $isForbidden = $userRole !== $routeMeta['role'];
 
         $viewsDir = realpath(APP_ROOT . '/app/Views');
-        $targetViewFile = (!$isForbidden && $normalizedPath === '/dapur')
-            ? 'dapur.php'
-            : 'workspace_placeholder.php';
+        $targetViewFile = match (true) {
+            !$isForbidden && $normalizedPath === '/dapur' => 'dapur.php',
+            !$isForbidden && $normalizedPath === '/kasir' => 'kasir.php',
+            default => 'workspace_placeholder.php',
+        };
         $viewPath = $viewsDir !== false ? realpath($viewsDir . '/' . $targetViewFile) : false;
         if ($viewsDir === false || $viewPath === false || !str_starts_with($viewPath, $viewsDir . DIRECTORY_SEPARATOR)) {
             Response::json(['ok' => false, 'error' => 'Halaman ruang kerja tidak ditemukan.'], 404);
