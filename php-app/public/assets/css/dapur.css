@@ -1318,3 +1318,64 @@ body.kitchen-app {
     display: none;
   }
 }
+
+/* Status Dibatalkan & Form Pembatalan Pesanan */
+.order-card.status-dibatalkan {
+  border-top-color: var(--err-text);
+}
+
+.pill-dibatalkan {
+  background-color: var(--err-bg);
+  color: var(--err-text);
+  border-color: var(--err-border);
+}
+
+.cancel-reason-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: var(--err-bg);
+  color: var(--err-text);
+  border: 1px solid var(--err-border);
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.detail-footer-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cancel-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--r-input);
+  background-color: var(--card-subtle);
+  border: 1px solid var(--err-border);
+}
+
+.cancel-box textarea.input-control {
+  resize: vertical;
+  min-height: 68px;
+}
+
+.cancel-error {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--err-text);
+}
+
+.cancel-box-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.cancel-box-actions .btn {
+  flex: 1;
+}
+

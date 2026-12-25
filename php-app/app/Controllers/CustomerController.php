@@ -60,7 +60,10 @@ final class CustomerController
         }
 
         $status = isset($result['status']) ? (int) $result['status'] : 200;
-        unset($result['status']);
+        if ($status === 429 && isset($result['retry_after'])) {
+            header('Retry-After: ' . max(1, (int) $result['retry_after']));
+        }
+        unset($result['status'], $result['retry_after']);
         Response::json($result, $status);
     }
 

@@ -4,18 +4,21 @@ declare(strict_types=1);
 
 namespace App\Repositories\MySQL;
 
+use App\Helpers\Logger;
 use App\Repositories\Contracts\OrderRepositoryInterface;
 use PDO;
+use PDOException;
+use RuntimeException;
 
 final class MySqlOrderRepository implements OrderRepositoryInterface
 {
     /** @var array<int, string> */
-    private const ALLOWED_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai'];
+    private const ALLOWED_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai', 'Dibatalkan'];
 
     /** @var array<int, string> */
     private const ALLOWED_PAYMENT_STATUSES = ['Belum', 'Lunas'];
 
-    private const ORDER_SELECT = 'id, order_no, trx_no, table_id, session_id, status, payment_status, total_int, created_at, updated_at';
+    private const ORDER_SELECT = 'id, order_no, trx_no, table_id, session_id, status, payment_status, total_int, cancelled_reason, cancelled_at, cancelled_by_user_id, created_at, updated_at';
     private const PAGE_SIZE = 500;
 
     public function __construct(
@@ -364,12 +367,16 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
 
         $safeLimit = max(1, min(200, $limit));
         $direction = strtolower($sortOrder) === 'asc' ? 'ASC' : 'DESC';
+        $excludeCancelledSql = $paymentStatus === 'Belum' ? ' AND status <> :cancelled_status' : '';
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT ' . self::ORDER_SELECT . ' FROM orders WHERE payment_status = :payment_status '
-            . 'ORDER BY id ' . $direction . ' LIMIT :limit'
+            'SELECT ' . self::ORDER_SELECT . ' FROM orders WHERE payment_status = :payment_status'
+            . $excludeCancelledSql . ' ORDER BY id ' . $direction . ' LIMIT :limit'
         );
         $stmt->bindValue(':payment_status', $paymentStatus, PDO::PARAM_STR);
+        if ($paymentStatus === 'Belum') {
+            $stmt->bindValue(':cancelled_status', 'Dibatalkan', PDO::PARAM_STR);
+        }
         $stmt->bindValue(':limit', $safeLimit, PDO::PARAM_INT);
         $stmt->execute();
 
@@ -384,13 +391,17 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
 
         $results = [];
         $offset = 0;
+        $excludeCancelledSql = $paymentStatus === 'Belum' ? ' AND status <> :cancelled_status' : '';
 
         while (true) {
             $stmt = $this->db->pdo()->prepare(
-                'SELECT ' . self::ORDER_SELECT . ' FROM orders WHERE payment_status = :payment_status '
-                . 'ORDER BY id ASC LIMIT :limit OFFSET :offset'
+                'SELECT ' . self::ORDER_SELECT . ' FROM orders WHERE payment_status = :payment_status'
+                . $excludeCancelledSql . ' ORDER BY id ASC LIMIT :limit OFFSET :offset'
             );
             $stmt->bindValue(':payment_status', $paymentStatus, PDO::PARAM_STR);
+            if ($paymentStatus === 'Belum') {
+                $stmt->bindValue(':cancelled_status', 'Dibatalkan', PDO::PARAM_STR);
+            }
             $stmt->bindValue(':limit', self::PAGE_SIZE, PDO::PARAM_INT);
             $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
             $stmt->execute();
@@ -417,12 +428,13 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
 
         $stmt = $this->db->pdo()->prepare(
             'UPDATE orders SET payment_status = :next_status, updated_at = :updated_at '
-            . 'WHERE id = :id AND payment_status = :expected_status'
+            . 'WHERE id = :id AND payment_status = :expected_status AND status <> :cancelled_status'
         );
         $stmt->bindValue(':next_status', 'Lunas', PDO::PARAM_STR);
         $stmt->bindValue(':updated_at', Database::nowUtcSql(), PDO::PARAM_STR);
         $stmt->bindValue(':id', $orderId, PDO::PARAM_INT);
         $stmt->bindValue(':expected_status', 'Belum', PDO::PARAM_STR);
+        $stmt->bindValue(':cancelled_status', 'Dibatalkan', PDO::PARAM_STR);
         $stmt->execute();
 
         if ($stmt->rowCount() !== 1) {
@@ -476,6 +488,73 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
         ], $stmt->fetchAll());
     }
 
+    public function transaction(callable $callback): mixed
+    {
+        try {
+            return $this->db->transaction(static fn (PDO $_pdo): mixed => $callback());
+        } catch (PDOException $e) {
+            Logger::error('Order transaction failed and rolled back', [
+                'code' => (string) $e->getCode(),
+                'driver_code' => $e->errorInfo[1] ?? null,
+            ]);
+            throw new RuntimeException('Gagal menyimpan pesanan ke database.');
+        }
+    }
+
+    public function cancelOrderIfWaiting(int $orderId, string $reason, int $cancelledByUserId): ?array
+    {
+        if ($orderId <= 0) {
+            return null;
+        }
+
+        $cleanReason = trim($reason);
+        if ($cleanReason === '') {
+            return null;
+        }
+
+        return $this->db->transaction(function (PDO $pdo) use ($orderId, $cleanReason, $cancelledByUserId): ?array {
+            $lockStmt = $pdo->prepare(
+                'SELECT id, status, payment_status FROM orders WHERE id = :id FOR UPDATE'
+            );
+            $lockStmt->bindValue(':id', $orderId, PDO::PARAM_INT);
+            $lockStmt->execute();
+            $row = $lockStmt->fetch();
+
+            if (
+                !is_array($row)
+                || (string) ($row['status'] ?? '') !== 'Menunggu'
+                || (string) ($row['payment_status'] ?? 'Belum') !== 'Belum'
+            ) {
+                return null;
+            }
+
+            $now = Database::nowUtcSql();
+            $actorId = $cancelledByUserId > 0 ? $cancelledByUserId : null;
+
+            $updateStmt = $pdo->prepare(
+                'UPDATE orders '
+                . 'SET status = :cancelled_status, cancelled_reason = :reason, cancelled_at = :cancelled_at, '
+                . 'cancelled_by_user_id = :cancelled_by_user_id, updated_at = :updated_at '
+                . 'WHERE id = :id AND status = :expected_status AND payment_status = :expected_payment_status'
+            );
+            $updateStmt->bindValue(':cancelled_status', 'Dibatalkan', PDO::PARAM_STR);
+            $updateStmt->bindValue(':reason', mb_substr($cleanReason, 0, 255, 'UTF-8'), PDO::PARAM_STR);
+            $updateStmt->bindValue(':cancelled_at', $now, PDO::PARAM_STR);
+            $updateStmt->bindValue(':cancelled_by_user_id', $actorId, $actorId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            $updateStmt->bindValue(':updated_at', $now, PDO::PARAM_STR);
+            $updateStmt->bindValue(':id', $orderId, PDO::PARAM_INT);
+            $updateStmt->bindValue(':expected_status', 'Menunggu', PDO::PARAM_STR);
+            $updateStmt->bindValue(':expected_payment_status', 'Belum', PDO::PARAM_STR);
+            $updateStmt->execute();
+
+            if ($updateStmt->rowCount() !== 1) {
+                return null;
+            }
+
+            return $this->findById($orderId);
+        });
+    }
+
     public function listStatusLogs(int $orderId): array
     {
         $stmt = $this->db->pdo()->prepare(
@@ -524,6 +603,15 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
             'status' => (string) ($row['status'] ?? 'Menunggu'),
             'payment_status' => (string) ($row['payment_status'] ?? 'Belum'),
             'total_int' => (int) ($row['total_int'] ?? 0),
+            'cancelled_reason' => isset($row['cancelled_reason']) && $row['cancelled_reason'] !== ''
+                ? (string) $row['cancelled_reason']
+                : null,
+            'cancelled_at' => isset($row['cancelled_at']) && $row['cancelled_at'] !== null
+                ? Database::toIsoUtc((string) $row['cancelled_at'])
+                : null,
+            'cancelled_by_user_id' => isset($row['cancelled_by_user_id'])
+                ? (int) $row['cancelled_by_user_id']
+                : null,
             'created_at' => Database::toIsoUtc(isset($row['created_at']) ? (string) $row['created_at'] : null),
             'updated_at' => Database::toIsoUtc(isset($row['updated_at']) ? (string) $row['updated_at'] : null),
         ];

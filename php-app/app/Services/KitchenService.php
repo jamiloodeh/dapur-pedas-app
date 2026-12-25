@@ -15,7 +15,7 @@ final class KitchenService
     public const ACTIVE_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap'];
 
     /** @var array<int, string> */
-    public const ALL_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai'];
+    public const ALL_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai', 'Dibatalkan'];
 
     /** @var array<string, string> */
     public const STATUS_FLOW = [
@@ -26,6 +26,7 @@ final class KitchenService
     ];
 
     private const MAX_NOTE_LENGTH = 250;
+    private const MIN_CANCEL_REASON_LENGTH = 3;
 
     public function __construct(
         private readonly OrderRepositoryInterface $orders,
@@ -89,7 +90,7 @@ final class KitchenService
     public function getHistory(int $limit = 50): array
     {
         $safeLimit = max(1, min(100, $limit));
-        $finished = $this->orders->listByStatuses(['Selesai'], $safeLimit, 'desc');
+        $finished = $this->orders->listByStatuses(['Selesai', 'Dibatalkan'], $safeLimit, 'desc');
         $tableMap = $this->buildTableMap();
 
         $hydrated = array_map(
@@ -163,7 +164,9 @@ final class KitchenService
             return [
                 'ok' => false,
                 'status' => 409,
-                'error' => 'Pesanan sudah berstatus Selesai dan tidak dapat diubah lagi.',
+                'error' => $currentStatus === 'Dibatalkan'
+                    ? 'Pesanan sudah dibatalkan dan tidak dapat diubah lagi.'
+                    : 'Pesanan sudah berstatus Selesai dan tidak dapat diubah lagi.',
             ];
         }
 
@@ -261,6 +264,122 @@ final class KitchenService
         ];
     }
 
+    /**
+     * Membatalkan pesanan oleh Dapur/Admin selama status masih 'Menunggu' dan belum dibayar.
+     * Wajib menyertakan alasan (3–250 karakter).
+     *
+     * @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function cancelOrder(
+        int $orderId,
+        string $reason,
+        int $actorUserId,
+        string $actorRole,
+    ): array {
+        if ($orderId <= 0) {
+            return ['ok' => false, 'status' => 400, 'error' => 'ID pesanan tidak valid.'];
+        }
+
+        if (!in_array($actorRole, [User::ROLE_DAPUR, User::ROLE_ADMIN], true)) {
+            return ['ok' => false, 'status' => 403, 'error' => 'Anda tidak memiliki izin membatalkan pesanan.'];
+        }
+
+        $cleanReason = trim((string) preg_replace('/[\r\n\t]+/', ' ', $reason));
+        $reasonLen = mb_strlen($cleanReason, 'UTF-8');
+        if ($reasonLen < self::MIN_CANCEL_REASON_LENGTH) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Alasan pembatalan wajib diisi (minimal 3 karakter).'];
+        }
+        if ($reasonLen > self::MAX_NOTE_LENGTH) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Alasan pembatalan maksimal 250 karakter.'];
+        }
+
+        $order = $this->orders->findById($orderId);
+        if ($order === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Pesanan tidak ditemukan.'];
+        }
+
+        $currentStatus = (string) ($order['status'] ?? '');
+        if ($currentStatus === 'Dibatalkan') {
+            return ['ok' => false, 'status' => 409, 'error' => 'Pesanan ini sudah dibatalkan sebelumnya.'];
+        }
+        if ($currentStatus !== 'Menunggu') {
+            return ['ok' => false, 'status' => 409, 'error' => 'Pesanan hanya dapat dibatalkan selama masih berstatus Menunggu.'];
+        }
+        if ((string) ($order['payment_status'] ?? 'Belum') === 'Lunas') {
+            return ['ok' => false, 'status' => 409, 'error' => 'Pesanan yang sudah dibayar tidak dapat dibatalkan oleh dapur.'];
+        }
+
+        $tableMap = $this->buildTableMap();
+
+        $cancelled = $this->orders->transaction(function () use ($orderId, $cleanReason, $actorUserId, $actorRole, $tableMap): ?array {
+            $updated = $this->orders->cancelOrderIfWaiting($orderId, $cleanReason, $actorUserId);
+            if ($updated === null) {
+                return null;
+            }
+
+            $sessionId = (int) ($updated['session_id'] ?? 0);
+            if ($sessionId > 0) {
+                $this->tables->closeSessionIfComplete($sessionId);
+            }
+
+            $tableId = (int) ($updated['table_id'] ?? 0);
+            $tableCode = (string) ($tableMap[$tableId]['table_code'] ?? '-');
+            $orderNo = (string) ($updated['order_no'] ?? '');
+
+            $logNote = '[' . $actorRole . '] Dibatalkan: ' . $cleanReason;
+            $this->orders->createStatusLog([
+                'order_id' => $orderId,
+                'from_status' => 'Menunggu',
+                'to_status' => 'Dibatalkan',
+                'changed_by_user_id' => $actorUserId > 0 ? $actorUserId : null,
+                'note' => mb_substr($logNote, 0, self::MAX_NOTE_LENGTH, 'UTF-8'),
+            ]);
+
+            $this->notifications->createOnce([
+                'target_role' => null,
+                'table_id' => $tableId > 0 ? $tableId : null,
+                'order_id' => $orderId,
+                'category' => 'Pesanan dibatalkan',
+                'message' => mb_substr('Pesanan ' . $orderNo . ' dibatalkan oleh dapur. Alasan: ' . $cleanReason, 0, 255, 'UTF-8'),
+                'event_key' => 'order:' . $orderId . ':status:Dibatalkan:table:' . $tableId,
+            ]);
+
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_KASIR,
+                'table_id' => $tableId > 0 ? $tableId : null,
+                'order_id' => $orderId,
+                'category' => 'Pesanan dibatalkan',
+                'message' => mb_substr('Pesanan ' . $orderNo . ' (meja ' . $tableCode . ') dibatalkan & tidak masuk tagihan. Alasan: ' . $cleanReason, 0, 255, 'UTF-8'),
+                'event_key' => 'order:' . $orderId . ':status:Dibatalkan:role:Kasir',
+            ]);
+
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_ADMIN,
+                'table_id' => $tableId > 0 ? $tableId : null,
+                'order_id' => $orderId,
+                'category' => 'Pesanan dibatalkan',
+                'message' => mb_substr('Pesanan ' . $orderNo . ' (meja ' . $tableCode . ') dibatalkan oleh ' . $actorRole . '. Alasan: ' . $cleanReason, 0, 255, 'UTF-8'),
+                'event_key' => 'order:' . $orderId . ':status:Dibatalkan:role:Admin',
+            ]);
+
+            return $updated;
+        });
+
+        if ($cancelled === null) {
+            return [
+                'ok' => false,
+                'status' => 409,
+                'error' => 'Status atau pembayaran pesanan sudah berubah. Muat ulang antrean lalu coba lagi.',
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => $this->hydrateOrder($cancelled, $tableMap, true),
+        ];
+    }
+
     /** @return array{ok: bool, status: int, data: array<int, array<string, mixed>>} */
     public function listNotifications(int $limit = 50): array
     {
@@ -317,6 +436,7 @@ final class KitchenService
         $order['table_code'] = $table !== null ? (string) ($table['table_code'] ?? '') : '';
         $order['table_label'] = $table !== null ? (string) ($table['label'] ?? '') : '';
         $order['next_status'] = self::STATUS_FLOW[$status] ?? null;
+        $order['can_cancel'] = $status === 'Menunggu' && (string) ($order['payment_status'] ?? 'Belum') !== 'Lunas';
         $order['items'] = $items;
 
         if ($includeLogs) {

@@ -44,7 +44,10 @@ final class CashierService
         }
 
         $safeLimit = max(1, min(150, $limit));
-        $unpaidOrders = $this->orders->listByPaymentStatus('Belum', $safeLimit, 'asc');
+        $unpaidOrders = array_values(array_filter(
+            $this->orders->listByPaymentStatus('Belum', $safeLimit, 'asc'),
+            static fn (array $o): bool => (string) ($o['status'] ?? '') !== 'Dibatalkan',
+        ));
         $paidOrders = $this->orders->listByPaymentStatus('Lunas', $safeLimit, 'desc');
 
         $selected = match ($cleanFilter) {
@@ -123,6 +126,14 @@ final class CashierService
         $order = $this->orders->findById($orderId);
         if ($order === null) {
             return ['ok' => false, 'status' => 404, 'error' => 'Pesanan tidak ditemukan.'];
+        }
+
+        if ((string) ($order['status'] ?? '') === 'Dibatalkan') {
+            return [
+                'ok' => false,
+                'status' => 409,
+                'error' => 'Pesanan sudah dibatalkan dan tidak masuk tagihan.',
+            ];
         }
 
         // Lapisan 1: Cek status lunas & keberadaan catatan pembayaran sebelum insert.

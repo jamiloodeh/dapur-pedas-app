@@ -117,7 +117,7 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
             }
 
             // Kunci baris pesanan agar permintaan pembayaran paralel berjalan berurutan.
-            $lockStmt = $pdo->prepare('SELECT id, table_id, session_id, payment_status FROM orders WHERE id = :order_id FOR UPDATE');
+            $lockStmt = $pdo->prepare('SELECT id, table_id, session_id, status, payment_status FROM orders WHERE id = :order_id FOR UPDATE');
             $lockStmt->bindValue(':order_id', $orderId, PDO::PARAM_INT);
             $lockStmt->execute();
             $orderRow = $lockStmt->fetch();
@@ -126,7 +126,10 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
                 throw new RuntimeException('Pesanan tidak ditemukan.');
             }
 
-            if ((string) ($orderRow['payment_status'] ?? 'Belum') === 'Lunas') {
+            if (
+                (string) ($orderRow['status'] ?? '') === 'Dibatalkan'
+                || (string) ($orderRow['payment_status'] ?? 'Belum') === 'Lunas'
+            ) {
                 return null;
             }
 
@@ -160,12 +163,13 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
             // Kunci status pembayaran pesanan secara atomik di dalam transaksi yang sama.
             $updateOrderStmt = $pdo->prepare(
                 'UPDATE orders SET payment_status = :paid, updated_at = :updated_at '
-                . 'WHERE id = :order_id AND payment_status = :unpaid'
+                . 'WHERE id = :order_id AND payment_status = :unpaid AND status <> :cancelled'
             );
             $updateOrderStmt->bindValue(':paid', 'Lunas', PDO::PARAM_STR);
             $updateOrderStmt->bindValue(':updated_at', $confirmedAtSql, PDO::PARAM_STR);
             $updateOrderStmt->bindValue(':order_id', $orderId, PDO::PARAM_INT);
             $updateOrderStmt->bindValue(':unpaid', 'Belum', PDO::PARAM_STR);
+            $updateOrderStmt->bindValue(':cancelled', 'Dibatalkan', PDO::PARAM_STR);
             $updateOrderStmt->execute();
 
             if ($updateOrderStmt->rowCount() !== 1) {

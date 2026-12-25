@@ -60,7 +60,7 @@ final class SupabaseOrderRepository implements OrderRepositoryInterface
     }
 
     /** @var array<int, string> */
-    private const ALLOWED_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai'];
+    private const ALLOWED_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai', 'Dibatalkan'];
 
     public function findById(int $orderId): ?array
     {
@@ -68,7 +68,7 @@ final class SupabaseOrderRepository implements OrderRepositoryInterface
             return null;
         }
         $rows = $this->client->select('orders', [
-            'select' => 'id,order_no,trx_no,table_id,session_id,status,payment_status,total_int,created_at,updated_at',
+            'select' => 'id,order_no,trx_no,table_id,session_id,status,payment_status,total_int,cancelled_reason,cancelled_at,cancelled_by_user_id,created_at,updated_at',
             'id' => 'eq.' . $orderId,
             'limit' => '1',
         ]);
@@ -187,12 +187,16 @@ final class SupabaseOrderRepository implements OrderRepositoryInterface
         $safeLimit = max(1, min(200, $limit));
         $direction = strtolower($sortOrder) === 'asc' ? 'asc' : 'desc';
 
-        $rows = $this->client->select('orders', [
-            'select' => 'id,order_no,trx_no,table_id,session_id,status,payment_status,total_int,created_at,updated_at',
+        $query = [
+            'select' => 'id,order_no,trx_no,table_id,session_id,status,payment_status,total_int,cancelled_reason,cancelled_at,cancelled_by_user_id,created_at,updated_at',
             'payment_status' => 'eq.' . $paymentStatus,
             'order' => 'id.' . $direction,
             'limit' => (string) $safeLimit,
-        ]);
+        ];
+        if ($paymentStatus === 'Belum') {
+            $query['status'] = 'neq.Dibatalkan';
+        }
+        $rows = $this->client->select('orders', $query);
         return array_map([$this, 'normalizeOrder'], $rows);
     }
 
@@ -206,13 +210,17 @@ final class SupabaseOrderRepository implements OrderRepositoryInterface
         $offset = 0;
 
         while (true) {
-            $batch = $this->client->select('orders', [
-                'select' => 'id,order_no,trx_no,table_id,session_id,status,payment_status,total_int,created_at,updated_at',
+            $query = [
+                'select' => 'id,order_no,trx_no,table_id,session_id,status,payment_status,total_int,cancelled_reason,cancelled_at,cancelled_by_user_id,created_at,updated_at',
                 'payment_status' => 'eq.' . $paymentStatus,
                 'order' => 'id.asc',
                 'limit' => (string) self::PAGE_SIZE,
                 'offset' => (string) $offset,
-            ]);
+            ];
+            if ($paymentStatus === 'Belum') {
+                $query['status'] = 'neq.Dibatalkan';
+            }
+            $batch = $this->client->select('orders', $query);
 
             foreach ($batch as $row) {
                 $results[] = $this->normalizeOrder($row);
@@ -238,6 +246,7 @@ final class SupabaseOrderRepository implements OrderRepositoryInterface
             [
                 'id' => 'eq.' . $orderId,
                 'payment_status' => 'eq.Belum',
+                'status' => 'neq.Dibatalkan',
             ],
             [
                 'payment_status' => 'Lunas',
@@ -285,6 +294,39 @@ final class SupabaseOrderRepository implements OrderRepositoryInterface
         ], $rows);
     }
 
+    public function transaction(callable $callback): mixed
+    {
+        // Catatan: Supabase PostgREST tidak mendukung transaksi multi-request di sisi klien.
+        return $callback();
+    }
+
+    public function cancelOrderIfWaiting(int $orderId, string $reason, int $cancelledByUserId): ?array
+    {
+        $cleanReason = trim($reason);
+        if ($orderId <= 0 || $cleanReason === '') {
+            return null;
+        }
+
+        $now = gmdate('c');
+        $rows = $this->client->update(
+            'orders',
+            [
+                'id' => 'eq.' . $orderId,
+                'status' => 'eq.Menunggu',
+                'payment_status' => 'eq.Belum',
+            ],
+            [
+                'status' => 'Dibatalkan',
+                'cancelled_reason' => mb_substr($cleanReason, 0, 255, 'UTF-8'),
+                'cancelled_at' => $now,
+                'cancelled_by_user_id' => $cancelledByUserId > 0 ? $cancelledByUserId : null,
+                'updated_at' => $now,
+            ],
+        );
+
+        return $rows !== [] ? $this->normalizeOrder($rows[0]) : null;
+    }
+
     public function listStatusLogs(int $orderId): array
     {
         $rows = $this->client->select('order_status_logs', [
@@ -315,6 +357,9 @@ final class SupabaseOrderRepository implements OrderRepositoryInterface
             'status' => (string) ($row['status'] ?? 'Menunggu'),
             'payment_status' => (string) ($row['payment_status'] ?? 'Belum'),
             'total_int' => (int) ($row['total_int'] ?? 0),
+            'cancelled_reason' => isset($row['cancelled_reason']) && $row['cancelled_reason'] !== '' ? (string) $row['cancelled_reason'] : null,
+            'cancelled_at' => isset($row['cancelled_at']) && $row['cancelled_at'] !== null ? (string) $row['cancelled_at'] : null,
+            'cancelled_by_user_id' => isset($row['cancelled_by_user_id']) ? (int) $row['cancelled_by_user_id'] : null,
             'created_at' => (string) ($row['created_at'] ?? ''),
             'updated_at' => (string) ($row['updated_at'] ?? ''),
         ];

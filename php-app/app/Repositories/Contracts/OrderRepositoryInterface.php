@@ -71,6 +71,23 @@ interface OrderRepositoryInterface
     /** @return array<int, array<string, mixed>> */
     public function listOrderItemAddons(int $orderItemId): array;
 
+    /**
+     * Menjalankan beberapa operasi pesanan secara atomik dalam satu transaksi database.
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     */
+    public function transaction(callable $callback): mixed;
+
+    /**
+     * Membatalkan pesanan secara atomik hanya apabila status masih 'Menunggu'
+     * dan payment_status masih 'Belum'. Mengembalikan null jika syarat tidak terpenuhi.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function cancelOrderIfWaiting(int $orderId, string $reason, int $cancelledByUserId): ?array;
+
     /** @return array<int, array<string, mixed>> */
     public function listStatusLogs(int $orderId): array;
 }

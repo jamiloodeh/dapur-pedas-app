@@ -74,6 +74,7 @@ final class SupabaseTableRepository implements TableRepositoryInterface
             'select' => 'id',
             'table_id' => 'eq.' . $tableId,
             'payment_status' => 'eq.Belum',
+            'status' => 'neq.Dibatalkan',
             'limit' => '1',
         ]);
         return $rows !== [];
@@ -123,9 +124,13 @@ final class SupabaseTableRepository implements TableRepositoryInterface
         }
 
         foreach ($orders as $order) {
+            $rowStatus = (string) ($order['status'] ?? '');
+            if ($rowStatus === 'Dibatalkan') {
+                continue;
+            }
             if (
                 (string) ($order['payment_status'] ?? 'Belum') !== 'Lunas'
-                || (string) ($order['status'] ?? '') !== 'Selesai'
+                || $rowStatus !== 'Selesai'
             ) {
                 return false;
             }

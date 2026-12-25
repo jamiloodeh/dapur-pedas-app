@@ -169,10 +169,11 @@ final class MySqlTableRepository implements TableRepositoryInterface
         }
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT 1 FROM orders WHERE table_id = :table_id AND payment_status = :payment_status LIMIT 1'
+            'SELECT 1 FROM orders WHERE table_id = :table_id AND payment_status = :payment_status AND status <> :cancelled_status LIMIT 1'
         );
         $stmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
         $stmt->bindValue(':payment_status', 'Belum', PDO::PARAM_STR);
+        $stmt->bindValue(':cancelled_status', 'Dibatalkan', PDO::PARAM_STR);
         $stmt->execute();
 
         return $stmt->fetchColumn() !== false;
@@ -246,9 +247,13 @@ final class MySqlTableRepository implements TableRepositoryInterface
             }
 
             foreach ($orderRows as $orderRow) {
+                $rowStatus = (string) ($orderRow['status'] ?? '');
+                if ($rowStatus === 'Dibatalkan') {
+                    continue;
+                }
                 if (
                     (string) ($orderRow['payment_status'] ?? 'Belum') !== 'Lunas'
-                    || (string) ($orderRow['status'] ?? '') !== 'Selesai'
+                    || $rowStatus !== 'Selesai'
                 ) {
                     return false;
                 }

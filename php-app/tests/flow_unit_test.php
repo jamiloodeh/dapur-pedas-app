@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/app/bootstrap.php';
 
+use App\Helpers\OrderRateLimiter;
 use App\Models\User;
 use App\Repositories\Contracts\CatalogRepositoryInterface;
 use App\Repositories\Contracts\NotificationRepositoryInterface;
@@ -131,7 +132,11 @@ final class TestTableRepo implements TableRepositoryInterface
             return false;
         }
         foreach ($sessionOrders as $o) {
-            if (($o['payment_status'] ?? 'Belum') !== 'Lunas' || ($o['status'] ?? '') !== 'Selesai') {
+            $rowStatus = (string) ($o['status'] ?? '');
+            if ($rowStatus === 'Dibatalkan') {
+                continue;
+            }
+            if (($o['payment_status'] ?? 'Belum') !== 'Lunas' || $rowStatus !== 'Selesai') {
                 return false;
             }
         }
@@ -165,6 +170,7 @@ final class TestOrderRepo implements OrderRepositoryInterface
     public array $addons = [];
     /** @var array<int, array<string, mixed>> */
     public array $logs = [];
+    public bool $failNextAddon = false;
     private int $seq = 1;
 
     public function findActiveSessionByTableId(int $tableId): ?array
@@ -197,6 +203,10 @@ final class TestOrderRepo implements OrderRepositoryInterface
     }
     public function createOrderItemAddon(array $addonData): array
     {
+        if ($this->failNextAddon) {
+            $this->failNextAddon = false;
+            throw new RuntimeException('Simulasi gagal menyimpan add-on');
+        }
         $id = $this->seq++;
         $row = array_merge($addonData, ['id' => $id]);
         $this->addons[$id] = $row;
@@ -235,7 +245,12 @@ final class TestOrderRepo implements OrderRepositoryInterface
     }
     public function listByPaymentStatus(string $paymentStatus, int $limit = 100, string $sortOrder = 'desc'): array
     {
-        return array_values(array_filter($this->orders, static fn (array $o): bool => $o['payment_status'] === $paymentStatus));
+        return array_values(array_filter($this->orders, static function (array $o) use ($paymentStatus): bool {
+            if ($o['payment_status'] !== $paymentStatus) {
+                return false;
+            }
+            return !($paymentStatus === 'Belum' && ($o['status'] ?? '') === 'Dibatalkan');
+        }));
     }
     public function listAllByPaymentStatus(string $paymentStatus): array
     {
@@ -243,7 +258,7 @@ final class TestOrderRepo implements OrderRepositoryInterface
     }
     public function markOrderPaidIfUnpaid(int $orderId): ?array
     {
-        if (!isset($this->orders[$orderId]) || $this->orders[$orderId]['payment_status'] !== 'Belum') return null;
+        if (!isset($this->orders[$orderId]) || $this->orders[$orderId]['payment_status'] !== 'Belum' || ($this->orders[$orderId]['status'] ?? '') === 'Dibatalkan') return null;
         $this->orders[$orderId]['payment_status'] = 'Lunas';
         return $this->orders[$orderId];
     }
@@ -258,6 +273,43 @@ final class TestOrderRepo implements OrderRepositoryInterface
     public function listOrderItemAddons(int $orderItemId): array
     {
         return array_values(array_filter($this->addons, static fn (array $a): bool => $a['order_item_id'] === $orderItemId));
+    }
+    public function transaction(callable $callback): mixed
+    {
+        $snapshotSessions = $this->sessions;
+        $snapshotOrders = $this->orders;
+        $snapshotItems = $this->items;
+        $snapshotAddons = $this->addons;
+        $snapshotLogs = $this->logs;
+        $snapshotSeq = $this->seq;
+        try {
+            return $callback();
+        } catch (\Throwable $e) {
+            $this->sessions = $snapshotSessions;
+            $this->orders = $snapshotOrders;
+            $this->items = $snapshotItems;
+            $this->addons = $snapshotAddons;
+            $this->logs = $snapshotLogs;
+            $this->seq = $snapshotSeq;
+            throw $e;
+        }
+    }
+    public function cancelOrderIfWaiting(int $orderId, string $reason, int $cancelledByUserId): ?array
+    {
+        if (
+            !isset($this->orders[$orderId])
+            || ($this->orders[$orderId]['status'] ?? '') !== 'Menunggu'
+            || ($this->orders[$orderId]['payment_status'] ?? 'Belum') !== 'Belum'
+        ) {
+            return null;
+        }
+        $now = gmdate('c');
+        $this->orders[$orderId]['status'] = 'Dibatalkan';
+        $this->orders[$orderId]['cancelled_reason'] = $reason;
+        $this->orders[$orderId]['cancelled_at'] = $now;
+        $this->orders[$orderId]['cancelled_by_user_id'] = $cancelledByUserId;
+        $this->orders[$orderId]['updated_at'] = $now;
+        return $this->orders[$orderId];
     }
     public function listStatusLogs(int $orderId): array
     {
@@ -541,6 +593,100 @@ $orderRepo->orders[8889] = [
 ];
 check(true, $tableRepo->closeSessionIfComplete($nonaktifSessionId), 'Sesi meja Nonaktif tetap ditutup saat semua pesanan selesai & lunas');
 check('Nonaktif', $tableRepo->tables[2]['status'], 'Status meja Nonaktif tidak diubah menjadi Tersedia');
+
+// 10. Uji atomisitas transaksi pembuatan pesanan (rollback saat simpan add-on gagal).
+$ordersBeforeRollback = count($orderRepo->orders);
+$itemsBeforeRollback = count($orderRepo->items);
+$addonsBeforeRollback = count($orderRepo->addons);
+$sessionsBeforeRollback = count($orderRepo->sessions);
+$orderRepo->failNextAddon = true;
+$rollbackCaught = false;
+try {
+    $orderSvc->createOrder('tok-m03-valid', [
+        ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [1], 'note' => 'Rollback test'],
+    ]);
+} catch (\Throwable $e) {
+    $rollbackCaught = true;
+}
+check(true, $rollbackCaught, 'Exception add-on melempar error untuk memicu rollback');
+check($ordersBeforeRollback, count($orderRepo->orders), 'Rollback mencegah baris order yatim');
+check($itemsBeforeRollback, count($orderRepo->items), 'Rollback mencegah baris item yatim');
+check($addonsBeforeRollback, count($orderRepo->addons), 'Rollback mencegah baris add-on yatim');
+check($sessionsBeforeRollback, count($orderRepo->sessions), 'Rollback mencegah sesi meja yatim');
+
+// 11. Uji pembatasan laju pesanan per meja (maks. 5 pesanan per menit, ke-6 balas 429).
+$rateDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'resto_rate_test_' . bin2hex(random_bytes(4));
+$rateLimiter = new OrderRateLimiter($rateDir, 5, 60);
+$baseTs = 1700000000;
+for ($i = 1; $i <= 5; $i++) {
+    $res = $rateLimiter->consume(10, $baseTs + $i);
+    check(true, $res['allowed'], "OrderRateLimiter mengizinkan pesanan ke-{$i} untuk meja 10");
+}
+$blocked = $rateLimiter->consume(10, $baseTs + 10);
+check(false, $blocked['allowed'], 'OrderRateLimiter memblokir pesanan ke-6 untuk meja 10');
+check(true, $blocked['retry_after'] >= 1, 'OrderRateLimiter mengembalikan retry_after >= 1');
+$otherTable = $rateLimiter->consume(11, $baseTs + 10);
+check(true, $otherTable['allowed'], 'OrderRateLimiter tidak memblokir meja lain (meja 11)');
+
+$rateSvc = new OrderService($catalogRepo, $tableRepo, $orderRepo, $notifRepo, $rateLimiter);
+for ($i = 1; $i <= 5; $i++) {
+    $r = $rateSvc->createOrder('tok-m03-valid', [
+        ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
+    ]);
+    check(201, $r['status'], "OrderService mengizinkan pesanan ke-{$i} pada meja 1");
+}
+$r6 = $rateSvc->createOrder('tok-m03-valid', [
+    ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
+]);
+check(429, $r6['status'], 'OrderService mengembalikan 429 pada pesanan ke-6 dalam 1 menit');
+check(true, isset($r6['retry_after']) && (int) $r6['retry_after'] >= 1, 'OrderService menyertakan retry_after pada 429');
+
+if (is_dir($rateDir)) {
+    foreach (scandir($rateDir) ?: [] as $entry) {
+        if ($entry !== '.' && $entry !== '..') {
+            @unlink($rateDir . DIRECTORY_SEPARATOR . $entry);
+        }
+    }
+    @rmdir($rateDir);
+}
+
+// 12. Uji pembatalan pesanan oleh Dapur selama status Menunggu.
+$tableRepo->tables[2]['status'] = 'Tersedia';
+$cancelOrderRes = $orderSvc->createOrder('tok-m04-valid', [
+    ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
+]);
+check(201, $cancelOrderRes['status'], 'Pesanan untuk uji pembatalan berhasil dibuat');
+$cancelOrderId = (int) $cancelOrderRes['data']['id'];
+$cancelSessionId = (int) $orderRepo->orders[$cancelOrderId]['session_id'];
+
+$billsBeforeCancel = $cashierSvc->listBills('Belum');
+$unpaidBeforeCancel = $reportSvc->getDashboard()['data']['kpi']['unpaid_orders'];
+
+check(422, $kitchenSvc->cancelOrder($cancelOrderId, 'ab', 9, User::ROLE_DAPUR)['status'], 'Pembatalan dengan alasan terlalu pendek ditolak 422');
+check(200, $kitchenSvc->cancelOrder($cancelOrderId, 'Bahan mi habis sementara', 9, User::ROLE_DAPUR)['status'], 'Pembatalan pesanan Menunggu berhasil 200');
+check('Dibatalkan', $orderRepo->orders[$cancelOrderId]['status'], 'Status order berubah menjadi Dibatalkan');
+check('Bahan mi habis sementara', $orderRepo->orders[$cancelOrderId]['cancelled_reason'], 'Alasan pembatalan tersimpan');
+check(409, $kitchenSvc->cancelOrder($cancelOrderId, 'Ulangi batal', 9, User::ROLE_DAPUR)['status'], 'Pembatalan ulang ditolak 409');
+check(409, $kitchenSvc->advanceOrderStatus($cancelOrderId, 'Diterima', 9, User::ROLE_DAPUR)['status'], 'Pesanan Dibatalkan tidak bisa dilanjutkan ke Diterima');
+
+$billsAfterCancel = $cashierSvc->listBills('Belum');
+$unpaidAfterCancel = $reportSvc->getDashboard()['data']['kpi']['unpaid_orders'];
+check(count($billsBeforeCancel['data']) - 1, count($billsAfterCancel['data']), 'Pesanan Dibatalkan tidak masuk daftar tagihan kasir');
+check($unpaidBeforeCancel - 1, $unpaidAfterCancel, 'Pesanan Dibatalkan tidak dihitung sebagai unpaid_orders di dashboard');
+check(409, $cashierSvc->confirmPayment($cancelOrderId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR)['status'], 'Kasir tidak bisa membayar pesanan Dibatalkan (409)');
+
+$historyIds = array_map(static fn (array $o): int => (int) ($o['id'] ?? 0), $kitchenSvc->getHistory(50)['data']);
+check(true, in_array($cancelOrderId, $historyIds, true), 'Pesanan Dibatalkan muncul di Riwayat dapur');
+check('Selesai', $orderRepo->sessions[$cancelSessionId]['status'], 'Sesi otomatis ditutup jika satu-satunya pesanan dibatalkan');
+check('Tersedia', $tableRepo->tables[2]['status'], 'Meja otomatis kembali Tersedia setelah satu-satunya pesanan dibatalkan');
+
+// Pesanan yang sudah Diterima tidak boleh dibatalkan oleh Dapur.
+$acceptedOrderRes = $orderSvc->createOrder('tok-m04-valid', [
+    ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
+]);
+$acceptedOrderId = (int) $acceptedOrderRes['data']['id'];
+check(200, $kitchenSvc->advanceOrderStatus($acceptedOrderId, 'Diterima', 9, User::ROLE_DAPUR)['status'], 'Pesanan berpindah ke Diterima');
+check(409, $kitchenSvc->cancelOrder($acceptedOrderId, 'Sudah terlanjur dimasak', 9, User::ROLE_DAPUR)['status'], 'Pesanan berstatus Diterima ditolak dibatalkan 409');
 
 echo "Seluruh pengujian unit/logika in-memory selesai dan lulus.\n";
 echo "CATATAN: Uji in-memory BUKAN uji multi-proses MySQL 8.0+ PDO / end-to-end database nyata.\n";

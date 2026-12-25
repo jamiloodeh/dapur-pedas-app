@@ -48,7 +48,10 @@ final class ReportService
         $todayEnd = $refNow->setTime(23, 59, 59);
 
         $activeOrders = $this->orders->listAllByStatuses(self::ACTIVE_ORDER_STATUSES);
-        $unpaidOrders = $this->orders->listAllByPaymentStatus('Belum');
+        $unpaidOrders = array_values(array_filter(
+            $this->orders->listAllByPaymentStatus('Belum'),
+            static fn (array $o): bool => (string) ($o['status'] ?? '') !== 'Dibatalkan',
+        ));
         $tables = $this->tables->listTables(false);
 
         $activeTablesCount = 0;

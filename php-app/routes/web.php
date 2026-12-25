@@ -9,6 +9,7 @@ use App\Controllers\CustomerController;
 use App\Controllers\KitchenController;
 use App\Controllers\ReportController;
 use App\Helpers\LoginRateLimiter;
+use App\Helpers\OrderRateLimiter;
 use App\Helpers\Response;
 use App\Helpers\Security;
 use App\Middleware\AuthMiddleware;
@@ -60,11 +61,13 @@ return static function (string $method, string $path, array $appConfig): never {
     );
     $adminController = new AdminController($adminService, $authMiddleware);
 
+    $orderRateLimiter = new OrderRateLimiter(APP_ROOT . '/storage/rate_limits/orders');
     $orderService = new OrderService(
         catalog: $catalogRepository,
         tables: $tableRepository,
         orders: $orderRepository,
         notifications: $notificationRepository,
+        rateLimiter: $orderRateLimiter,
     );
     $customerController = new CustomerController($orderService);
 
@@ -236,6 +239,9 @@ return static function (string $method, string $path, array $appConfig): never {
     }
     if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && preg_match('#^/api/kitchen/orders/(\d+)/status$#', $normalizedPath, $m)) {
         $kitchenController->advanceStatus((int) $m[1]);
+    }
+    if ($method === 'POST' && preg_match('#^/api/kitchen/orders/(\d+)/cancel$#', $normalizedPath, $m)) {
+        $kitchenController->cancelOrder((int) $m[1]);
     }
     if ($method === 'GET' && $normalizedPath === '/api/kitchen/notifications') {
         $kitchenController->listNotifications();

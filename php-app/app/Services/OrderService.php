@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Helpers\OrderRateLimiter;
 use App\Helpers\Security;
 use App\Models\User;
 use App\Repositories\Contracts\CatalogRepositoryInterface;
@@ -22,6 +23,7 @@ final class OrderService
         private readonly TableRepositoryInterface $tables,
         private readonly OrderRepositoryInterface $orders,
         private readonly NotificationRepositoryInterface $notifications,
+        private readonly ?OrderRateLimiter $rateLimiter = null,
     ) {
     }
 
@@ -207,93 +209,112 @@ final class OrderService
         }
 
         $tableId = (int) $table['id'];
-        $session = $this->orders->findActiveSessionByTableId($tableId);
-        if ($session === null) {
-            $session = $this->orders->createTableSession($tableId);
-        }
-        $sessionId = (int) ($session['id'] ?? 0);
 
-        $suffix = date('ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
-        $orderNo = 'ORD-' . $suffix;
-        $trxNo = 'TRX-' . $suffix;
-
-        $createdOrder = $this->orders->createOrder([
-            'order_no' => $orderNo,
-            'trx_no' => $trxNo,
-            'table_id' => $tableId,
-            'session_id' => $sessionId,
-            'status' => 'Menunggu',
-            'payment_status' => 'Belum',
-            'total_int' => $orderTotal,
-        ]);
-
-        $orderId = (int) $createdOrder['id'];
-        $savedItems = [];
-
-        foreach ($computedItems as $item) {
-            $addons = $item['addons'];
-            unset($item['addons']);
-            $item['order_id'] = $orderId;
-            $savedItem = $this->orders->createOrderItem($item);
-            $itemId = (int) $savedItem['id'];
-
-            $savedAddons = [];
-            foreach ($addons as $addon) {
-                $addon['order_item_id'] = $itemId;
-                $savedAddons[] = $this->orders->createOrderItemAddon($addon);
+        if ($this->rateLimiter !== null) {
+            $limitState = $this->rateLimiter->consume($tableId);
+            if (!$limitState['allowed']) {
+                return [
+                    'ok' => false,
+                    'status' => 429,
+                    'retry_after' => $limitState['retry_after'],
+                    'error' => OrderRateLimiter::formatWaitMessage($limitState['retry_after']),
+                ];
             }
-            $savedItem['addons'] = $savedAddons;
-            $savedItems[] = $savedItem;
         }
 
-        $this->tables->update($tableId, ['status' => 'Aktif']);
+        // Seluruh pembuatan sesi, pesanan, item, add-on, status meja, log, dan notifikasi
+        // dijalankan dalam satu transaksi database agar atomik (commit semua atau rollback semua).
+        $createdOrder = $this->orders->transaction(function () use ($table, $tableId, $computedItems, $orderTotal): array {
+            $session = $this->orders->findActiveSessionByTableId($tableId);
+            if ($session === null) {
+                $session = $this->orders->createTableSession($tableId);
+            }
+            $sessionId = (int) ($session['id'] ?? 0);
 
-        $this->orders->createStatusLog([
-            'order_id' => $orderId,
-            'from_status' => null,
-            'to_status' => 'Menunggu',
-            'changed_by_user_id' => null,
-            'note' => 'Pesanan dikirim pelanggan dari Meja ' . $table['table_code'],
-        ]);
+            $suffix = date('ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
+            $orderNo = 'ORD-' . $suffix;
+            $trxNo = 'TRX-' . $suffix;
 
-        $this->notifications->createOnce([
-            'target_role' => User::ROLE_DAPUR,
-            'table_id' => $tableId,
-            'order_id' => $orderId,
-            'category' => 'Pesanan baru',
-            'message' => 'Pesanan baru ' . $orderNo . ', meja ' . $table['table_code'],
-            'event_key' => 'order:' . $orderId . ':created:role:Dapur',
-        ]);
+            $order = $this->orders->createOrder([
+                'order_no' => $orderNo,
+                'trx_no' => $trxNo,
+                'table_id' => $tableId,
+                'session_id' => $sessionId,
+                'status' => 'Menunggu',
+                'payment_status' => 'Belum',
+                'total_int' => $orderTotal,
+            ]);
 
-        $this->notifications->createOnce([
-            'target_role' => User::ROLE_KASIR,
-            'table_id' => $tableId,
-            'order_id' => $orderId,
-            'category' => 'Tagihan',
-            'message' => 'Tagihan baru ' . $orderNo . ', meja ' . $table['table_code'],
-            'event_key' => 'order:' . $orderId . ':created:role:Kasir',
-        ]);
+            $orderId = (int) $order['id'];
+            $savedItems = [];
 
-        $this->notifications->createOnce([
-            'target_role' => User::ROLE_ADMIN,
-            'table_id' => $tableId,
-            'order_id' => $orderId,
-            'category' => 'Pesanan baru',
-            'message' => 'Pesanan baru ' . $orderNo . ' masuk dari meja ' . $table['table_code'],
-            'event_key' => 'order:' . $orderId . ':created:role:Admin',
-        ]);
+            foreach ($computedItems as $item) {
+                $addons = $item['addons'];
+                unset($item['addons']);
+                $item['order_id'] = $orderId;
+                $savedItem = $this->orders->createOrderItem($item);
+                $itemId = (int) $savedItem['id'];
 
-        $this->notifications->createOnce([
-            'target_role' => null,
-            'table_id' => $tableId,
-            'order_id' => $orderId,
-            'category' => 'Status pesanan',
-            'message' => 'Pesanan ' . $orderNo . ' terkirim ke dapur',
-            'event_key' => 'order:' . $orderId . ':created:table:' . $tableId,
-        ]);
+                $savedAddons = [];
+                foreach ($addons as $addon) {
+                    $addon['order_item_id'] = $itemId;
+                    $savedAddons[] = $this->orders->createOrderItemAddon($addon);
+                }
+                $savedItem['addons'] = $savedAddons;
+                $savedItems[] = $savedItem;
+            }
 
-        $createdOrder['table_code'] = $table['table_code'];
-        $createdOrder['items'] = $savedItems;
+            $this->tables->update($tableId, ['status' => 'Aktif']);
+
+            $this->orders->createStatusLog([
+                'order_id' => $orderId,
+                'from_status' => null,
+                'to_status' => 'Menunggu',
+                'changed_by_user_id' => null,
+                'note' => 'Pesanan dikirim pelanggan dari Meja ' . $table['table_code'],
+            ]);
+
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_DAPUR,
+                'table_id' => $tableId,
+                'order_id' => $orderId,
+                'category' => 'Pesanan baru',
+                'message' => 'Pesanan baru ' . $orderNo . ', meja ' . $table['table_code'],
+                'event_key' => 'order:' . $orderId . ':created:role:Dapur',
+            ]);
+
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_KASIR,
+                'table_id' => $tableId,
+                'order_id' => $orderId,
+                'category' => 'Tagihan',
+                'message' => 'Tagihan baru ' . $orderNo . ', meja ' . $table['table_code'],
+                'event_key' => 'order:' . $orderId . ':created:role:Kasir',
+            ]);
+
+            $this->notifications->createOnce([
+                'target_role' => User::ROLE_ADMIN,
+                'table_id' => $tableId,
+                'order_id' => $orderId,
+                'category' => 'Pesanan baru',
+                'message' => 'Pesanan baru ' . $orderNo . ' masuk dari meja ' . $table['table_code'],
+                'event_key' => 'order:' . $orderId . ':created:role:Admin',
+            ]);
+
+            $this->notifications->createOnce([
+                'target_role' => null,
+                'table_id' => $tableId,
+                'order_id' => $orderId,
+                'category' => 'Status pesanan',
+                'message' => 'Pesanan ' . $orderNo . ' terkirim ke dapur',
+                'event_key' => 'order:' . $orderId . ':created:table:' . $tableId,
+            ]);
+
+            $order['table_code'] = $table['table_code'];
+            $order['items'] = $savedItems;
+
+            return $order;
+        });
 
         return [
             'ok' => true,

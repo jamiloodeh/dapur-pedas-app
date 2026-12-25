@@ -18,49 +18,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="<?= $safeCsrf ?>">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&amp;display=swap">
-<style>
-body{margin:0}
-.app{--bg:#F5F7F9;--card:#FFFFFF;--ink:#171923;--mute:#555B6B;--line:#DDE2E8;--glass:rgba(255,255,255,.72);--pink:#C4007A;background:var(--bg);color:var(--ink);font-family:'Plus Jakarta Sans',system-ui,sans-serif;min-height:100vh}
-.app.dark{--bg:#171923;--card:#222535;--ink:#F4F5F8;--mute:#B4B9C9;--line:#383C50;--glass:rgba(34,37,53,.72);--pink:#FF6FC0}
-.app button,.app input,.app textarea{font:inherit;color:inherit}
-.b{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:600;transition:transform .15s}
-.b:hover{transform:translateY(-1px)}.b:active{transform:scale(.97)}.b:disabled{opacity:.55;cursor:default;transform:none}
-.app .p{background:#08B0C7;border-color:#08B0C7;color:#171923}
-.app .on{background:#171923;border-color:#08B0C7;color:#fff}
-.c{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
-.g{background:var(--glass);backdrop-filter:blur(16px);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.12)}
-.in{min-height:44px;padding:8px 12px;border-radius:12px;border:1px solid var(--mute);background:var(--card);width:100%;box-sizing:border-box}
-.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{justify-content:space-between}
-.m{color:var(--mute);font-size:14px}
-@keyframes up{from{opacity:0;transform:translateY(12px)}}
-.a{animation:up .25s ease-out}
-@font-face{font-family:OCRB;src:local('OCR-B 10 BT'),local('OCR-B10BT'),local('OCRB 10 BT')}
-.ocr{font-family:OCRB,ui-monospace,monospace}
-@media (prefers-reduced-motion:reduce){.a{animation:none}.b{transition:none}}
-.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}.b{display:inline-flex;align-items:center;justify-content:center;gap:6px}.on .i{stroke:#08B0C7}.i.bell{stroke:#E6008D}nav .b{flex-direction:column;gap:2px;font-size:12px;padding:4px 10px}nav .b .i{width:22px;height:22px}@media(min-width:900px){.main~nav .b,.nav .b{flex-direction:row;justify-content:flex-start;gap:8px;font-size:14px}}
-.b:focus-visible,.in:focus-visible,a:focus-visible{outline:3px solid #08B0C7;outline-offset:2px}.nav{max-width:calc(100vw - 24px);box-sizing:border-box;margin-bottom:env(safe-area-inset-bottom)}
-.badge{background:#C4007A;color:#fff;border-radius:99px;padding:0 7px;font-size:12px}
-.np{position:fixed;top:68px;right:12px;width:min(360px,calc(100vw - 24px));max-height:70vh;overflow:auto;box-sizing:border-box;z-index:7;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;opacity:0;visibility:hidden;transform:translateY(-8px) scale(.97);transition:.2s ease-out}.np.open{opacity:1;visibility:visible;transform:none}
-.app{transition:background .25s,color .25s}.b{position:relative}.b:active{transform:scale(.97)}
-.pa{animation:pa .25s ease-out}.pb{animation:pb .25s ease-out}@keyframes pa{from{opacity:0;transform:translateY(8px)}}@keyframes pb{from{opacity:0;transform:translateY(8px)}}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
-.lbl{display:inline}header .b{padding:0 10px}.nav .b{border-color:transparent}.nav .on{border-color:#08B0C7}
-@media(max-width:599px){.stats strong{font-size:22px!important}header{flex-wrap:nowrap!important;gap:6px!important}header .row{flex-wrap:nowrap!important;gap:6px!important}header .lbl{display:none}header strong{font-size:15px!important;white-space:nowrap}h1{font-size:22px!important}.stats{grid-template-columns:1fr 1fr!important}.chips{flex-wrap:nowrap!important;overflow-x:auto;padding:3px}.chips .b{flex:none}}
-.app .danger{color:var(--pink);border-color:var(--pink)}.done{display:flex;gap:8px;align-items:center;background:#DDF4E4;color:#11602F;border-radius:12px;padding:12px;font-weight:800;animation:pa .25s}.note{background:#FFF0CC;color:#754C00;border-radius:8px;padding:4px 8px;font-weight:600}.grp{font-size:12px;color:var(--mute);padding:10px 8px 0}.col .grp{display:none}.steps{display:flex;gap:4px}.steps span{flex:1;text-align:center;font-size:11px;border-top:4px solid var(--line);padding-top:4px;color:var(--mute)}.steps .ok{border-color:#08B0C7;color:var(--ink);font-weight:800}.cartbar{position:fixed;left:50%;transform:translateX(-50%);bottom:92px;width:min(420px,calc(100vw - 32px));z-index:2;box-shadow:0 8px 24px rgba(0,0,0,.2)}
-.app:has(.act) nav{display:none!important}.act{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 0 calc(10px + env(safe-area-inset-bottom));z-index:1}.act>.row:last-child{flex:1 1 100%}.act .p{flex:1}
-.app .b{min-height:36px;padding:0 12px;border-radius:10px;font-size:14px;gap:6px}.app .b .i{width:18px;height:18px}.app .b.ic{width:36px;min-width:36px;padding:0;flex:none}.app .b.ic .t{display:none}
-.app .b.ic:hover::after,.app .b.ic:focus-visible::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:#171923;color:#fff;font-size:12px;font-weight:600;padding:4px 8px;border-radius:6px;white-space:nowrap;z-index:9;pointer-events:none}
-.app header .b.ic:hover::after,.app header .b.ic:focus-visible::after,.app .panel>.row .b.ic:hover::after{bottom:auto;top:calc(100% + 6px);left:auto;right:0;transform:none}
-.app .b.p{font-weight:700}.app .b.ok2{background:#11602F;border-color:#11602F;color:#fff}.app .b.warn{color:#754C00}.app.dark .b.warn{color:#FFD67A}.app .b.danger{color:#9F1C1C;border-color:#E5B4B4}.app.dark .b.danger{color:#FF9B9B;border-color:#7A3B3B}
-.app nav .b{min-height:44px}.app .panel>.b.p,.app .act .b.p,.app .cartbar,.app main>section .b.p,.app main>div.c .b.p{min-height:44px}
-@media(pointer:coarse){.app .b{min-height:44px}.app .b.ic{width:44px;min-width:44px}.app .b.ic::after{display:none}}
-@media(max-width:599px){.app .b.ic.tg{width:auto;padding:0 10px}.app .b.ic.tg .t{display:inline}}
-.app{--r1:10px;--r2:12px;--r3:16px;--e1:0 1px 3px rgba(23,25,35,.08);--e2:0 8px 24px rgba(23,25,35,.14)}.app .c{border-radius:var(--r3);box-shadow:var(--e1)}.app .in{border-radius:var(--r2)}.vt{gap:4px!important;margin-left:auto}.app .vt .b.ic::after{left:auto!important;right:0;transform:none!important;top:calc(100% + 6px);bottom:auto!important}@media(max-width:599px){.view-card>.c>.thumb{max-width:240px;align-self:center}.menu.view-card>.c>.thumb{max-width:none}}
-.thumb{aspect-ratio:4/3;width:100%;border-radius:var(--r2);object-fit:cover;object-position:center;background:var(--bg);border:1px dashed var(--line);box-sizing:border-box;display:grid;place-items:center;color:var(--mute)}.app .thumb .i{width:32px;height:32px}
-.grid.view-card{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.grid.view-list{grid-template-columns:minmax(0,1fr);gap:8px}
-.view-list>.c{flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 14px}.view-list>.c>strong{min-width:130px}.view-list>.c>.sub{flex:1;min-width:170px}.view-list>.c>.row{margin-left:auto}.view-list>.c .thumb{width:72px}.view-list [role=img][aria-label^=QR]{zoom:.5}
-.menu.view-card{grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:12px}.menu.view-card>.c{padding:10px}.menu.view-list{grid-template-columns:minmax(0,1fr);gap:8px}.menu.view-list>.c{display:grid!important;grid-template-columns:88px minmax(0,1fr);column-gap:12px;align-content:start;padding:10px}.menu.view-list .thumb{grid-row:span 3}.menu{display:grid}
-</style>
+<link rel="stylesheet" href="/assets/css/pelanggan.css">
 </head>
 <body data-qr-token="<?= $safeQr ?>">
 <div id="app" class="app">
@@ -714,17 +672,25 @@ body{margin:0}
     }
 
     state.orders.forEach(function (o, idx) {
+      var isCancelled = o.status === 'Dibatalkan';
       var stepIdx = ST.indexOf(o.status);
       if (stepIdx < 0) stepIdx = 0;
       var card = el('section', { class: 'c a', style: 'display: flex; flex-direction: column; gap: 12px' });
 
-      if (idx === 0 && stepIdx === 0) {
-        card.appendChild(el('div', { class: 'done', role: 'status' }, [svgEl(IC.CheckCircle), 'Pesanan terkirim ke dapur']));
-      }
+      if (isCancelled) {
+        card.appendChild(el('div', { class: 'note', role: 'status' }, [
+          svgEl(IC.X),
+          ' Pesanan dibatalkan oleh dapur' + (o.cancelled_reason ? ': ' + o.cancelled_reason : '.'),
+        ]));
+      } else {
+        if (idx === 0 && stepIdx === 0) {
+          card.appendChild(el('div', { class: 'done', role: 'status' }, [svgEl(IC.CheckCircle), 'Pesanan terkirim ke dapur']));
+        }
 
-      card.appendChild(el('div', { class: 'steps', 'aria-label': 'Tahap pesanan' }, ST.map(function (stName, i) {
-        return el('span', { class: i <= stepIdx ? 'ok' : '', text: stName });
-      })));
+        card.appendChild(el('div', { class: 'steps', 'aria-label': 'Tahap pesanan' }, ST.map(function (stName, i) {
+          return el('span', { class: i <= stepIdx ? 'ok' : '', text: stName });
+        })));
+      }
 
       card.appendChild(el('div', { class: 'row sp' }, [
         el('strong', { class: 'ocr', text: o.order_no + ' · Meja ' + o.table_code }),
@@ -740,7 +706,7 @@ body{margin:0}
 
       card.appendChild(el('div', { class: 'row sp' }, [
         el('strong', { text: 'Total' }),
-        el('strong', { text: rp(o.total_int) }),
+        el('strong', { text: isCancelled ? rp(0) : rp(o.total_int) }),
       ]));
 
       (o.logs || []).forEach(function (lg) {
@@ -750,13 +716,20 @@ body{margin:0}
         ]));
       });
 
-      var paid = o.payment_status === 'Lunas';
-      card.appendChild(el('div', { class: 'c' }, [
-        svgEl(IC.Wallet),
-        ' Pembayaran: ',
-        el('strong', { text: paid ? 'Lunas' : 'Belum dibayar' }),
-        paid ? '. Terima kasih atas kunjungan Anda.' : '. Bayar di kasir dengan menyebut nomor meja.',
-      ]));
+      if (isCancelled) {
+        card.appendChild(el('div', { class: 'c' }, [
+          svgEl(IC.X),
+          ' Tidak masuk tagihan kasir.',
+        ]));
+      } else {
+        var paid = o.payment_status === 'Lunas';
+        card.appendChild(el('div', { class: 'c' }, [
+          svgEl(IC.Wallet),
+          ' Pembayaran: ',
+          el('strong', { text: paid ? 'Lunas' : 'Belum dibayar' }),
+          paid ? '. Terima kasih atas kunjungan Anda.' : '. Bayar di kasir dengan menyebut nomor meja.',
+        ]));
+      }
 
       rootEl.appendChild(card);
     });

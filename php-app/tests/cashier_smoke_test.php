@@ -41,12 +41,17 @@ final class InMemoryOrderRepo implements OrderRepositoryInterface
     public function updateStatusIfCurrent(int $orderId, string $expectedCurrentStatus, string $nextStatus): ?array { return null; }
     public function listByPaymentStatus(string $paymentStatus, int $limit = 100, string $sortOrder = 'desc'): array
     {
-        return array_values(array_filter($this->orders, static fn (array $o): bool => $o['payment_status'] === $paymentStatus));
+        return array_values(array_filter($this->orders, static function (array $o) use ($paymentStatus): bool {
+            if ($o['payment_status'] !== $paymentStatus) {
+                return false;
+            }
+            return !($paymentStatus === 'Belum' && ($o['status'] ?? '') === 'Dibatalkan');
+        }));
     }
     public function listAllByPaymentStatus(string $paymentStatus): array { return $this->listByPaymentStatus($paymentStatus); }
     public function markOrderPaidIfUnpaid(int $orderId): ?array
     {
-        if (!isset($this->orders[$orderId]) || $this->orders[$orderId]['payment_status'] !== 'Belum') {
+        if (!isset($this->orders[$orderId]) || $this->orders[$orderId]['payment_status'] !== 'Belum' || ($this->orders[$orderId]['status'] ?? '') === 'Dibatalkan') {
             return null;
         }
         $this->orders[$orderId]['payment_status'] = 'Lunas';
@@ -58,6 +63,18 @@ final class InMemoryOrderRepo implements OrderRepositoryInterface
         return [['id' => $orderId * 10, 'order_id' => $orderId, 'menu_id' => 1, 'menu_name_snapshot' => 'Menu Uji', 'spice_level_id' => null, 'spice_name_snapshot' => null, 'spice_extra_int' => 0, 'qty' => 1, 'unit_price_int' => $this->orders[$orderId]['total_int'], 'line_total_int' => $this->orders[$orderId]['total_int'], 'note' => '']];
     }
     public function listOrderItemAddons(int $orderItemId): array { return []; }
+    public function transaction(callable $callback): mixed { return $callback(); }
+    public function cancelOrderIfWaiting(int $orderId, string $reason, int $cancelledByUserId): ?array
+    {
+        if (!isset($this->orders[$orderId]) || ($this->orders[$orderId]['status'] ?? '') !== 'Menunggu' || ($this->orders[$orderId]['payment_status'] ?? 'Belum') !== 'Belum') {
+            return null;
+        }
+        $this->orders[$orderId]['status'] = 'Dibatalkan';
+        $this->orders[$orderId]['cancelled_reason'] = $reason;
+        $this->orders[$orderId]['cancelled_at'] = gmdate('c');
+        $this->orders[$orderId]['cancelled_by_user_id'] = $cancelledByUserId;
+        return $this->orders[$orderId];
+    }
     public function listStatusLogs(int $orderId): array { return []; }
 }
 
@@ -238,5 +255,24 @@ assertEq(3, count($history['data']), 'Riwayat transaksi berisi tepat 3 pembayara
 $matched = array_values(array_filter($history['data'], static fn (array $t): bool => $t['order']['id'] === 1));
 assertEq($receipt['data']['payment']['id'], $matched[0]['payment']['id'], 'Struk & riwayat merujuk payment ID yang sama');
 assertEq($receipt['data']['payment']['total_int'], $matched[0]['payment']['total_int'], 'Struk & riwayat memiliki total yang identik');
+
+// 9. Pesanan berstatus Dibatalkan tidak masuk tagihan dan tidak bisa dibayar.
+$orderRepo->orders[5] = [
+    'id' => 5,
+    'order_no' => 'ORD-TEST-CANCEL',
+    'trx_no' => 'TRX-TEST-CANCEL',
+    'table_id' => 1,
+    'session_id' => 1,
+    'status' => 'Dibatalkan',
+    'payment_status' => 'Belum',
+    'total_int' => 15000,
+    'cancelled_reason' => 'Stok habis',
+    'created_at' => '2026-12-24T07:04:00Z',
+    'updated_at' => '2026-12-24T07:04:30Z',
+];
+$unpaidBills = $service->listBills('Belum');
+$unpaidBillIds = array_map(static fn (array $b): int => (int) $b['id'], $unpaidBills['data']);
+assertEq(false, in_array(5, $unpaidBillIds, true), 'Pesanan Dibatalkan dikecualikan dari daftar tagihan Belum Lunas');
+assertEq(409, $service->confirmPayment(5, 'Tunai', 20000, 1, 'Kasir Uji', User::ROLE_KASIR)['status'], 'Pembayaran pesanan Dibatalkan ditolak 409');
 
 echo "Semua pengujian logika Modul Kasir lulus.\n";

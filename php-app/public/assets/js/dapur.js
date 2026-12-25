@@ -115,6 +115,12 @@
   var detailFooterEl = document.getElementById('detail-footer');
   var detailNoteInput = document.getElementById('detail-note-input');
   var detailAdvanceBtn = document.getElementById('detail-advance-btn');
+  var detailCancelToggleBtn = document.getElementById('detail-cancel-toggle-btn');
+  var detailCancelBox = document.getElementById('detail-cancel-box');
+  var detailCancelReasonInput = document.getElementById('detail-cancel-reason');
+  var detailCancelErrorEl = document.getElementById('detail-cancel-error');
+  var detailCancelBackBtn = document.getElementById('detail-cancel-back-btn');
+  var detailCancelConfirmBtn = document.getElementById('detail-cancel-confirm-btn');
 
   // Helper DOM builders (tanpa innerHTML)
   function createEl(tag, className, text) {
@@ -581,6 +587,10 @@
       actions.appendChild(advBtn);
     }
 
+    if (status === 'Dibatalkan' && order.cancelled_reason) {
+      card.appendChild(createEl('p', 'cancel-reason-note', 'Alasan batal: ' + order.cancelled_reason));
+    }
+
     card.appendChild(actions);
     return card;
   }
@@ -757,6 +767,76 @@
     }
   }
 
+  async function submitCancelOrder(orderId) {
+    if (!orderId || state.inFlightOrders.has(orderId)) return;
+
+    var reason = detailCancelReasonInput ? String(detailCancelReasonInput.value || '').trim() : '';
+    if (reason.length < 3) {
+      if (detailCancelErrorEl) {
+        detailCancelErrorEl.textContent = 'Alasan pembatalan wajib diisi (minimal 3 karakter).';
+        detailCancelErrorEl.hidden = false;
+      }
+      if (detailCancelReasonInput) detailCancelReasonInput.focus();
+      return;
+    }
+
+    if (detailCancelErrorEl) {
+      detailCancelErrorEl.hidden = true;
+      detailCancelErrorEl.textContent = '';
+    }
+
+    state.inFlightOrders.add(orderId);
+    renderQueue();
+    updateDetailFooterState();
+
+    try {
+      var res = await window.RestoApi.post('/api/kitchen/orders/' + orderId + '/cancel', {
+        reason: reason,
+      });
+
+      if (!res.ok) {
+        if (res.status === 401) {
+          redirectToLogin();
+          return;
+        }
+        var errMsg = res.error || 'Gagal membatalkan pesanan.';
+        if (detailCancelErrorEl) {
+          detailCancelErrorEl.textContent = errMsg;
+          detailCancelErrorEl.hidden = false;
+        } else {
+          showError(errMsg);
+        }
+        if (res.status === 409) {
+          await fetchQueue(true);
+        }
+        return;
+      }
+
+      var cancelled = res.data || {};
+      showToast((cancelled.order_no || ('Pesanan #' + orderId)) + ' dibatalkan dan tidak masuk tagihan.');
+      hideError();
+
+      if (state.openDetailId === orderId) {
+        state.openDetailOrder = cancelled;
+        hideCancelBox();
+        renderDetailContent(cancelled);
+      }
+
+      await refreshActiveData(true);
+    } catch (_err) {
+      if (detailCancelErrorEl) {
+        detailCancelErrorEl.textContent = 'Tidak dapat terhubung ke server saat membatalkan pesanan.';
+        detailCancelErrorEl.hidden = false;
+      } else {
+        showError('Tidak dapat terhubung ke server saat membatalkan pesanan.');
+      }
+    } finally {
+      state.inFlightOrders.delete(orderId);
+      renderQueue();
+      updateDetailFooterState();
+    }
+  }
+
   async function markNotificationRead(id) {
     if (!id || state.inFlightNotifs.has(id)) return;
     state.inFlightNotifs.add(id);
@@ -853,27 +933,62 @@
     }
   }
 
+  function hideCancelBox() {
+    if (detailCancelBox) detailCancelBox.hidden = true;
+    if (detailCancelReasonInput) detailCancelReasonInput.value = '';
+    if (detailCancelErrorEl) {
+      detailCancelErrorEl.hidden = true;
+      detailCancelErrorEl.textContent = '';
+    }
+  }
+
   function closeOrderDetail() {
     state.openDetailId = null;
     state.openDetailOrder = null;
+    hideCancelBox();
     detailScrimEl.hidden = true;
     detailDrawerEl.hidden = true;
   }
 
   function updateDetailFooterState() {
     var order = state.openDetailOrder;
-    if (!order || !order.next_status || detailFooterEl.hidden) return;
+    if (!order || detailFooterEl.hidden) return;
     var orderId = Number(order.id || 0);
     var status = String(order.status || '');
     var busy = state.inFlightOrders.has(orderId);
-    detailAdvanceBtn.disabled = busy;
-    clearNode(detailAdvanceBtn);
-    if (busy) {
-      detailAdvanceBtn.appendChild(createEl('span', 'spinner'));
-      detailAdvanceBtn.appendChild(createEl('span', '', 'Memproses...'));
+    var canCancel = Boolean(order.can_cancel);
+
+    if (order.next_status) {
+      detailAdvanceBtn.hidden = false;
+      detailAdvanceBtn.disabled = busy;
+      clearNode(detailAdvanceBtn);
+      if (busy) {
+        detailAdvanceBtn.appendChild(createEl('span', 'spinner'));
+        detailAdvanceBtn.appendChild(createEl('span', '', 'Memproses...'));
+      } else {
+        detailAdvanceBtn.appendChild(createIcon(ICONS.arrow, 'icon-sm'));
+        detailAdvanceBtn.appendChild(createEl('span', '', NEXT_ACTION_LABELS[status] || ('Jadikan ' + order.next_status)));
+      }
     } else {
-      detailAdvanceBtn.appendChild(createIcon(ICONS.arrow, 'icon-sm'));
-      detailAdvanceBtn.appendChild(createEl('span', '', NEXT_ACTION_LABELS[status] || ('Jadikan ' + order.next_status)));
+      detailAdvanceBtn.hidden = true;
+    }
+
+    if (detailCancelToggleBtn) {
+      detailCancelToggleBtn.hidden = !canCancel;
+      detailCancelToggleBtn.disabled = busy;
+    }
+    if (detailCancelConfirmBtn) {
+      detailCancelConfirmBtn.disabled = busy;
+      detailCancelConfirmBtn.textContent = busy ? 'Memproses...' : 'Konfirmasi Batalkan';
+    }
+    if (detailCancelBackBtn) {
+      detailCancelBackBtn.disabled = busy;
+    }
+    if (detailCancelReasonInput) {
+      detailCancelReasonInput.disabled = busy;
+    }
+    if (!canCancel && detailCancelBox) {
+      hideCancelBox();
     }
   }
 
@@ -881,25 +996,39 @@
     if (!order) return;
     clearNode(detailContentEl);
 
+    var orderStatus = String(order.status || 'Menunggu');
+    var isCancelled = orderStatus === 'Dibatalkan';
+
     detailTitleEl.textContent = order.order_no || ('#' + order.id);
     detailSubtitleEl.textContent = tableDisplay(order);
 
-    // Step indicator
-    var currentIdx = ALL_STATUSES.indexOf(String(order.status || 'Menunggu'));
-    var stepsBar = createEl('div', 'steps-bar');
-    ALL_STATUSES.forEach(function (label, idx) {
-      stepsBar.appendChild(createEl('span', idx <= currentIdx ? 'step-seg is-done' : 'step-seg', label));
-    });
-    detailContentEl.appendChild(stepsBar);
+    // Step indicator (sembunyikan langkah maju jika pesanan dibatalkan)
+    if (isCancelled) {
+      detailContentEl.appendChild(createEl(
+        'p',
+        'cancel-reason-note',
+        'Pesanan dibatalkan' + (order.cancelled_reason ? ': ' + order.cancelled_reason : '.') + ' Tidak masuk tagihan kasir.'
+      ));
+    } else {
+      var currentIdx = ALL_STATUSES.indexOf(orderStatus);
+      var stepsBar = createEl('div', 'steps-bar');
+      ALL_STATUSES.forEach(function (label, idx) {
+        stepsBar.appendChild(createEl('span', idx <= currentIdx ? 'step-seg is-done' : 'step-seg', label));
+      });
+      detailContentEl.appendChild(stepsBar);
+    }
 
     // Metadata
     var kv = createEl('dl', 'detail-kv');
     var pairs = [
-      ['Status', order.status || '-'],
+      ['Status', orderStatus],
       ['Meja', tableDisplay(order)],
       ['Waktu masuk', formatDateTime(order.created_at)],
       ['Diperbarui', formatDateTime(order.updated_at)],
     ];
+    if (isCancelled && order.cancelled_at) {
+      pairs.push(['Dibatalkan', formatDateTime(order.cancelled_at)]);
+    }
     pairs.forEach(function (pair) {
       kv.appendChild(createEl('dt', '', pair[0]));
       kv.appendChild(createEl('dd', '', pair[1]));
@@ -936,11 +1065,12 @@
 
     detailContentEl.hidden = false;
 
-    if (order.next_status) {
+    if (order.next_status || order.can_cancel) {
       detailFooterEl.hidden = false;
       updateDetailFooterState();
     } else {
       detailFooterEl.hidden = true;
+      hideCancelBox();
     }
   }
 
@@ -1054,6 +1184,28 @@
       var order = state.openDetailOrder;
       if (!order || !order.next_status) return;
       advanceOrder(Number(order.id || 0), order.next_status, detailNoteInput ? detailNoteInput.value : '', detailAdvanceBtn);
+    });
+  }
+  if (detailCancelToggleBtn) {
+    detailCancelToggleBtn.addEventListener('click', function () {
+      var order = state.openDetailOrder;
+      if (!order || !order.can_cancel || !detailCancelBox) return;
+      detailCancelBox.hidden = false;
+      if (detailCancelErrorEl) {
+        detailCancelErrorEl.hidden = true;
+        detailCancelErrorEl.textContent = '';
+      }
+      if (detailCancelReasonInput) detailCancelReasonInput.focus();
+    });
+  }
+  if (detailCancelBackBtn) {
+    detailCancelBackBtn.addEventListener('click', hideCancelBox);
+  }
+  if (detailCancelConfirmBtn) {
+    detailCancelConfirmBtn.addEventListener('click', function () {
+      var order = state.openDetailOrder;
+      if (!order || !order.can_cancel) return;
+      submitCancelOrder(Number(order.id || 0));
     });
   }
 

@@ -150,6 +150,9 @@ CREATE TABLE IF NOT EXISTS orders (
     status VARCHAR(20) NOT NULL DEFAULT 'Menunggu',
     payment_status VARCHAR(20) NOT NULL DEFAULT 'Belum',
     total_int INT NOT NULL,
+    cancelled_reason VARCHAR(255) NULL,
+    cancelled_at DATETIME NULL,
+    cancelled_by_user_id BIGINT UNSIGNED NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -160,13 +163,17 @@ CREATE TABLE IF NOT EXISTS orders (
     KEY idx_orders_status (status),
     KEY idx_orders_payment_status (payment_status),
     KEY idx_orders_created_at (created_at),
+    KEY idx_orders_cancelled_by_user_id (cancelled_by_user_id),
     CONSTRAINT fk_orders_table_id
         FOREIGN KEY (table_id) REFERENCES dining_tables (id)
         ON UPDATE CASCADE ON DELETE RESTRICT,
     CONSTRAINT fk_orders_session_id
         FOREIGN KEY (session_id) REFERENCES table_sessions (id)
         ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT chk_orders_status CHECK (status IN ('Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai')),
+    CONSTRAINT fk_orders_cancelled_by_user_id
+        FOREIGN KEY (cancelled_by_user_id) REFERENCES users (id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT chk_orders_status CHECK (status IN ('Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai', 'Dibatalkan')),
     CONSTRAINT chk_orders_payment_status CHECK (payment_status IN ('Belum', 'Lunas')),
     CONSTRAINT chk_orders_total_int CHECK (total_int >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -240,7 +247,7 @@ CREATE TABLE IF NOT EXISTS order_status_logs (
     CONSTRAINT fk_order_status_logs_changed_by_user_id
         FOREIGN KEY (changed_by_user_id) REFERENCES users (id)
         ON UPDATE CASCADE ON DELETE SET NULL,
-    CONSTRAINT chk_order_status_logs_to_status CHECK (to_status IN ('Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai'))
+    CONSTRAINT chk_order_status_logs_to_status CHECK (to_status IN ('Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai', 'Dibatalkan'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 13. payments

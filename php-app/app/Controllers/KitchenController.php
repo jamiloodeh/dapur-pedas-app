@@ -56,6 +56,21 @@ final class KitchenController
         ));
     }
 
+    public function cancelOrder(int $orderId): never
+    {
+        $user = $this->auth->requireRole([User::ROLE_DAPUR, User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+
+        $reason = isset($input['reason']) && is_string($input['reason']) ? $input['reason'] : '';
+
+        $this->guard(fn (): array => $this->kitchen->cancelOrder(
+            $orderId,
+            $reason,
+            (int) ($user['id'] ?? 0),
+            (string) ($user['role'] ?? User::ROLE_DAPUR),
+        ));
+    }
+
     public function listNotifications(): never
     {
         $this->auth->requireRole([User::ROLE_DAPUR, User::ROLE_ADMIN]);

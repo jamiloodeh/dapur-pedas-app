@@ -231,8 +231,8 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
           <svg class="icon empty-icon" aria-hidden="true" viewBox="0 0 24 24">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2"></path>
           </svg>
-          <strong>Belum ada riwayat selesai</strong>
-          <p>Pesanan yang sudah ditandai Selesai akan tersimpan di halaman ini.</p>
+          <strong>Belum ada riwayat pesanan</strong>
+          <p>Pesanan yang sudah Selesai atau Dibatalkan akan tersimpan di halaman ini.</p>
         </div>
 
         <div id="history-grid" class="orders-grid"></div>
@@ -299,7 +299,19 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
         <label for="detail-note-input" class="field-label">Catatan pembaruan status (opsional)</label>
         <input type="text" id="detail-note-input" class="input-control" maxlength="250" placeholder="Contoh: Pesanan sedang disiapkan bersama">
       </div>
-      <button type="button" id="detail-advance-btn" class="btn btn-primary btn-block"></button>
+      <div class="detail-footer-actions">
+        <button type="button" id="detail-advance-btn" class="btn btn-primary btn-block"></button>
+        <button type="button" id="detail-cancel-toggle-btn" class="btn btn-danger btn-block" hidden>Batalkan Pesanan</button>
+      </div>
+      <div id="detail-cancel-box" class="cancel-box" hidden>
+        <label for="detail-cancel-reason" class="field-label">Alasan pembatalan (wajib, min. 3 karakter)</label>
+        <textarea id="detail-cancel-reason" class="input-control" rows="2" maxlength="250" placeholder="Contoh: Bahan utama sedang habis"></textarea>
+        <p id="detail-cancel-error" class="cancel-error" role="alert" hidden></p>
+        <div class="cancel-box-actions">
+          <button type="button" id="detail-cancel-back-btn" class="btn btn-secondary">Kembali</button>
+          <button type="button" id="detail-cancel-confirm-btn" class="btn btn-danger">Konfirmasi Batalkan</button>
+        </div>
+      </div>
     </div>
   </aside>
 
