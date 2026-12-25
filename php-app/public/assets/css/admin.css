@@ -2341,3 +2341,126 @@ body.admin-app {
   margin-left: auto;
 }
 
+/* Header Action Icons (Borderless Minimalist) */
+.topbar-actions .header-icon-btn {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  color: var(--ink);
+  cursor: pointer;
+  transition: color var(--motion), opacity var(--motion);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.topbar-actions .header-icon-btn:hover:not(:disabled) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  color: var(--primary);
+  opacity: 0.9;
+}
+
+.topbar-actions .header-icon-btn:active:not(:disabled) {
+  background: transparent;
+  border: 0;
+  opacity: 0.65;
+}
+
+.topbar-actions .header-icon-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  background: transparent;
+}
+
+.topbar-actions .header-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.topbar-actions .header-icon-btn .header-icon,
+.topbar-actions .header-icon-btn .icon-bell {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.topbar-actions .header-icon-btn .icon-theme-moon {
+  display: none;
+}
+
+body.admin-app[data-theme="dark"] .topbar-actions .header-icon-btn .icon-theme-sun {
+  display: none;
+}
+
+body.admin-app[data-theme="dark"] .topbar-actions .header-icon-btn .icon-theme-moon {
+  display: block;
+}
+
+.header-notif-badge {
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background-color: #DC2626;
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.header-notif-badge[hidden] {
+  display: none;
+}
+
+@keyframes headerIconSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.topbar-actions .header-icon-btn.is-loading .icon-refresh {
+  animation: headerIconSpin 0.8s linear infinite;
+}
+
+@media (max-width: 599px), (pointer: coarse) {
+  .topbar-actions .header-icon-btn {
+    width: var(--touch);
+    height: var(--touch);
+    min-width: var(--touch);
+    min-height: var(--touch);
+  }
+
+  .header-notif-badge {
+    top: 6px;
+    right: 5px;
+  }
+}
+
+@media (max-width: 380px) {
+  .topbar-actions {
+    gap: 2px;
+  }
+}
+
+

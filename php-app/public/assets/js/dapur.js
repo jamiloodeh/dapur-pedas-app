@@ -257,6 +257,8 @@
     bodyEl.setAttribute('data-theme', mode);
     if (themeBtn) {
       themeBtn.setAttribute('aria-pressed', mode === 'dark' ? 'true' : 'false');
+      themeBtn.setAttribute('aria-label', mode === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap');
+      themeBtn.setAttribute('title', mode === 'dark' ? 'Tema gelap · Ganti ke tema terang' : 'Tema terang · Ganti ke tema gelap');
     }
     try {
       window.localStorage.setItem('dapur_theme', mode);
@@ -475,6 +477,11 @@
   async function refreshActiveData(silent) {
     if (state.isRefreshing || state.redirecting) return;
     state.isRefreshing = true;
+    var showSpinner = !silent && Boolean(refreshBtn);
+    if (showSpinner) {
+      refreshBtn.classList.add('is-loading');
+      refreshBtn.setAttribute('aria-busy', 'true');
+    }
 
     try {
       var tasks = [fetchNotifications(silent)];
@@ -490,6 +497,10 @@
       await Promise.all(tasks);
     } finally {
       state.isRefreshing = false;
+      if (showSpinner) {
+        refreshBtn.classList.remove('is-loading');
+        refreshBtn.removeAttribute('aria-busy');
+      }
     }
   }
 
@@ -509,12 +520,19 @@
     var unreadCount = state.notifications.reduce(function (acc, n) {
       return acc + (n && !n.is_read ? 1 : 0);
     }, 0);
+    var headerText = unreadCount > 9 ? '9+' : String(unreadCount);
 
-    [navNotifBadge, headerNotifBadge].forEach(function (badge) {
-      if (!badge) return;
-      badge.textContent = String(unreadCount);
-      badge.hidden = unreadCount === 0;
-    });
+    if (navNotifBadge) {
+      navNotifBadge.textContent = String(unreadCount);
+      navNotifBadge.hidden = unreadCount === 0;
+    }
+    if (headerNotifBadge) {
+      headerNotifBadge.textContent = headerText;
+      headerNotifBadge.hidden = unreadCount === 0;
+    }
+    if (bellBtn) {
+      bellBtn.setAttribute('aria-label', unreadCount > 0 ? 'Buka notifikasi (' + headerText + ' belum dibaca)' : 'Buka notifikasi');
+    }
 
     if (markAllReadBtn) {
       markAllReadBtn.disabled = unreadCount === 0 || state.markingAll;

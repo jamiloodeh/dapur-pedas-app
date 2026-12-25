@@ -132,29 +132,37 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
       </div>
 
       <div class="topbar-actions">
-        <button type="button" id="refresh-btn" class="btn btn-icon" aria-label="Muat ulang data sekarang">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"></path>
+        <button type="button" id="refresh-btn" class="header-icon-btn" aria-label="Muat ulang data sekarang"
+          title="Muat ulang data">
+          <svg class="icon header-icon icon-refresh" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
             <path d="M21 3v5h-5"></path>
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
+            <path d="M8 16H3v5"></path>
           </svg>
         </button>
 
-        <button type="button" id="bell-btn" class="btn btn-secondary" aria-label="Buka notifikasi"
-          aria-expanded="false" aria-controls="notif-popover">
-          <svg class="icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
+        <button type="button" id="bell-btn" class="header-icon-btn" aria-label="Buka notifikasi"
+          title="Notifikasi" aria-expanded="false" aria-controls="notif-popover">
+          <svg class="icon header-icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M10.268 21a2 2 0 0 0 3.464 0"></path>
             <path
-              d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326">
+              d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326">
             </path>
           </svg>
-          <span id="header-notif-badge" class="count-badge count-badge-magenta" hidden>0</span>
+          <span id="header-notif-badge" class="header-notif-badge" hidden>0</span>
         </button>
 
-        <button type="button" id="theme-btn" class="btn btn-icon" aria-label="Ganti tema terang atau gelap"
-          aria-pressed="false">
-          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+        <button type="button" id="theme-btn" class="header-icon-btn" aria-label="Ganti ke tema gelap"
+          title="Tema terang" aria-pressed="false">
+          <svg class="icon header-icon icon-theme-sun" aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4"></circle>
             <path
-              d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2">
+              d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41">
             </path>
+          </svg>
+          <svg class="icon header-icon icon-theme-moon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
           </svg>
         </button>
       </div>

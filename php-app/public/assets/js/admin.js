@@ -753,6 +753,8 @@
     var mode = theme === 'dark' ? 'dark' : 'light';
     bodyEl.setAttribute('data-theme', mode);
     themeBtn.setAttribute('aria-pressed', mode === 'dark' ? 'true' : 'false');
+    themeBtn.setAttribute('aria-label', mode === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap');
+    themeBtn.setAttribute('title', mode === 'dark' ? 'Tema gelap · Ganti ke tema terang' : 'Tema terang · Ganti ke tema gelap');
     try {
       window.localStorage.setItem('admin_theme', mode);
     } catch (_e) {
@@ -906,13 +908,14 @@
 
   function loadActiveTabData(silent) {
     var tab = state.activeTab;
-    if (tab === 'dashboard') fetchDashboard(silent);
-    else if (tab === 'reports') fetchReport(state.reportPeriod, silent);
-    else if (tab === 'menus' || tab === 'categories' || tab === 'spice' || tab === 'addons') fetchCatalog(silent);
-    else if (tab === 'tables') fetchTables(silent);
-    else if (tab === 'staff') fetchStaff(silent);
-    else if (tab === 'settings') fetchSettings(silent);
-    else if (tab === 'notifications') fetchNotifications(silent);
+    if (tab === 'dashboard') return fetchDashboard(silent);
+    if (tab === 'reports') return fetchReport(state.reportPeriod, silent);
+    if (tab === 'menus' || tab === 'categories' || tab === 'spice' || tab === 'addons') return fetchCatalog(silent);
+    if (tab === 'tables') return fetchTables(silent);
+    if (tab === 'staff') return fetchStaff(silent);
+    if (tab === 'settings') return fetchSettings(silent);
+    if (tab === 'notifications') return fetchNotifications(silent);
+    return Promise.resolve();
   }
 
   // Form Drawer helpers
@@ -1060,10 +1063,18 @@
   // Notifications Badge & Popover
   function updateNotifBadges(unreadCount) {
     var count = Math.max(0, Number(unreadCount || 0));
-    [navNotifBadge, headerNotifBadge].forEach(function (badge) {
-      badge.textContent = String(count);
-      badge.hidden = count === 0;
-    });
+    var headerText = count > 9 ? '9+' : String(count);
+    if (navNotifBadge) {
+      navNotifBadge.textContent = String(count);
+      navNotifBadge.hidden = count === 0;
+    }
+    if (headerNotifBadge) {
+      headerNotifBadge.textContent = headerText;
+      headerNotifBadge.hidden = count === 0;
+    }
+    if (bellBtn) {
+      bellBtn.setAttribute('aria-label', count > 0 ? 'Buka notifikasi (' + headerText + ' belum dibaca)' : 'Buka notifikasi');
+    }
     var actualUnread = state.notifications.reduce(function (acc, n) {
       return acc + (n && !n.is_read ? 1 : 0);
     }, 0);
@@ -2696,9 +2707,21 @@
     });
   });
 
+  var activeRefreshCount = 0;
   refreshBtn.addEventListener('click', function () {
-    loadActiveTabData(false);
-    fetchNotifications(true);
+    activeRefreshCount += 1;
+    refreshBtn.classList.add('is-loading');
+    refreshBtn.setAttribute('aria-busy', 'true');
+    Promise.allSettled([
+      Promise.resolve(loadActiveTabData(false)),
+      Promise.resolve(fetchNotifications(true)),
+    ]).finally(function () {
+      activeRefreshCount = Math.max(0, activeRefreshCount - 1);
+      if (activeRefreshCount === 0) {
+        refreshBtn.classList.remove('is-loading');
+        refreshBtn.removeAttribute('aria-busy');
+      }
+    });
   });
 
   bellBtn.addEventListener('click', function (event) {
