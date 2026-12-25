@@ -51,7 +51,7 @@ function promptPassword(string $label): string
     return $input === false ? '' : rtrim($input, "\r\n");
 }
 
-fwrite(STDOUT, "=== Pembuatan Akun Admin Pertama ===\n");
+fwrite(STDOUT, "=== Pembuatan Akun Staf (Admin / Dapur / Kasir) ===\n");
 
 if (DIRECTORY_SEPARATOR !== '/') {
     fwrite(STDOUT, "Catatan: di terminal Windows, karakter password mungkin terlihat saat diketik.\n");
@@ -61,6 +61,17 @@ $minLength = max(
     Security::PASSWORD_MIN_LENGTH,
     (int) ($appConfig['security']['password_min_length'] ?? Security::PASSWORD_MIN_LENGTH)
 );
+
+$roleOptions = [
+    '1' => User::ROLE_ADMIN,
+    '2' => User::ROLE_DAPUR,
+    '3' => User::ROLE_KASIR,
+];
+$defaultNames = [
+    User::ROLE_ADMIN => 'Administrator',
+    User::ROLE_DAPUR => 'Staf Dapur',
+    User::ROLE_KASIR => 'Staf Kasir',
+];
 
 try {
     $databaseConfig = require APP_ROOT . '/config/database.php';
@@ -72,9 +83,34 @@ try {
 
     $staffRepository = new MySqlStaffRepository($database);
 
-    $displayName = promptLine('Nama lengkap [Administrator]: ');
+    fwrite(STDOUT, "\nPilih peran akun:\n");
+    fwrite(STDOUT, "  1) Admin\n");
+    fwrite(STDOUT, "  2) Dapur\n");
+    fwrite(STDOUT, "  3) Kasir\n");
+    $roleInput = promptLine('Pilihan peran [1]: ');
+    if ($roleInput === '') {
+        $roleInput = '1';
+    }
+
+    $selectedRole = null;
+    if (isset($roleOptions[$roleInput])) {
+        $selectedRole = $roleOptions[$roleInput];
+    } else {
+        $normalizedRole = ucfirst(strtolower($roleInput));
+        if (User::isValidRole($normalizedRole)) {
+            $selectedRole = $normalizedRole;
+        }
+    }
+
+    if ($selectedRole === null) {
+        fwrite(STDERR, "Pilihan peran tidak valid. Pilih 1 (Admin), 2 (Dapur), atau 3 (Kasir).\n");
+        exit(1);
+    }
+
+    $defaultName = $defaultNames[$selectedRole] ?? 'Staf';
+    $displayName = promptLine("Nama lengkap [{$defaultName}]: ");
     if ($displayName === '') {
-        $displayName = 'Administrator';
+        $displayName = $defaultName;
     }
     if (mb_strlen($displayName, 'UTF-8') > 100) {
         fwrite(STDERR, "Nama lengkap maksimal 100 karakter.\n");
@@ -109,11 +145,11 @@ try {
         'name' => $displayName,
         'username' => $username,
         'password_hash' => Security::hashPassword($password),
-        'role' => User::ROLE_ADMIN,
+        'role' => $selectedRole,
         'is_active' => true,
     ]);
 
-    fwrite(STDOUT, "\nAkun Admin berhasil dibuat.\n");
+    fwrite(STDOUT, "\nAkun {$created->role} berhasil dibuat.\n");
     fwrite(STDOUT, "ID       : {$created->id}\n");
     fwrite(STDOUT, "Nama     : {$created->name}\n");
     fwrite(STDOUT, "Username : {$created->username}\n");
@@ -121,6 +157,6 @@ try {
     fwrite(STDOUT, "Silakan masuk melalui http://localhost:8000/login\n");
     exit(0);
 } catch (Throwable $e) {
-    fwrite(STDERR, "Gagal membuat akun Admin: " . $e->getMessage() . "\n");
+    fwrite(STDERR, "Gagal membuat akun staf: " . $e->getMessage() . "\n");
     exit(1);
 }

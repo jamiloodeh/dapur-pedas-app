@@ -354,15 +354,18 @@ return static function (string $method, string $path, array $appConfig): never {
             exit;
         }
 
-        $viewsDir = realpath(APP_ROOT . '/app/Views');
-        $viewPath = $viewsDir !== false ? realpath($viewsDir . '/workspace_placeholder.php') : false;
-        if ($viewsDir === false || $viewPath === false || !str_starts_with($viewPath, $viewsDir . DIRECTORY_SEPARATOR)) {
-            Response::json(['ok' => false, 'error' => 'Halaman ruang kerja tidak ditemukan.'], 404);
-        }
-
         $routeMeta = $workspaceRoutes[$normalizedPath];
         $userRole = (string) ($currentUser['role'] ?? '');
         $isForbidden = $userRole !== $routeMeta['role'];
+
+        $viewsDir = realpath(APP_ROOT . '/app/Views');
+        $targetViewFile = (!$isForbidden && $normalizedPath === '/dapur')
+            ? 'dapur.php'
+            : 'workspace_placeholder.php';
+        $viewPath = $viewsDir !== false ? realpath($viewsDir . '/' . $targetViewFile) : false;
+        if ($viewsDir === false || $viewPath === false || !str_starts_with($viewPath, $viewsDir . DIRECTORY_SEPARATOR)) {
+            Response::json(['ok' => false, 'error' => 'Halaman ruang kerja tidak ditemukan.'], 404);
+        }
 
         Security::sendSecurityHeaders();
         header('Cache-Control: no-store');
