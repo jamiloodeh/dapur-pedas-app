@@ -13,6 +13,7 @@
     pay: 'M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-16a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM10 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
     receipt: 'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1ZM8 8h8M8 12h8M8 16h5',
     check: 'M20 6 9 17l-5-5',
+    clock: 'M12 6v6l4 2M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0',
   };
 
   var state = {
@@ -641,19 +642,35 @@
     return 'pill pill-warn';
   }
 
-  function buildItemSummaryText(item) {
-    var parts = [String(item.qty || 0) + '× ' + String(item.menu_name_snapshot || 'Menu')];
-    var extras = [];
-    if (item.spice_name_snapshot) extras.push(String(item.spice_name_snapshot).trim());
-    if (Array.isArray(item.addons)) {
-      item.addons.forEach(function (a) {
-        if (a && a.addon_name_snapshot) extras.push('+ ' + String(a.addon_name_snapshot).trim());
+  function buildBillItemElement(item) {
+    var li = createEl('li', 'bill-item-row');
+    var main = createEl('div', 'bill-item-main');
+    main.appendChild(createEl('span', 'bill-item-qty', String(item.qty || 0) + '×'));
+    main.appendChild(createEl('span', 'bill-item-name', item.menu_name_snapshot || 'Menu'));
+    li.appendChild(main);
+
+    var spice = item.spice_name_snapshot ? String(item.spice_name_snapshot).trim() : '';
+    var addons = Array.isArray(item.addons) ? item.addons : [];
+    if (spice || addons.length > 0) {
+      var details = createEl('div', 'bill-item-details');
+      if (spice) {
+        details.appendChild(createEl('span', 'bill-item-tag bill-item-spice', spice));
+      }
+      addons.forEach(function (a) {
+        var addonName = a && a.addon_name_snapshot ? String(a.addon_name_snapshot).trim() : '';
+        if (addonName) {
+          details.appendChild(createEl('span', 'bill-item-tag bill-item-addon', '+ ' + addonName));
+        }
       });
+      li.appendChild(details);
     }
-    if (extras.length > 0) {
-      parts.push('(' + extras.join(', ') + ')');
+
+    var note = item.note ? String(item.note).trim() : '';
+    if (note) {
+      li.appendChild(createEl('p', 'bill-item-note', 'Catatan: ' + note));
     }
-    return parts.join(' ');
+
+    return li;
   }
 
   function buildBillCard(order) {
@@ -667,8 +684,11 @@
     idWrap.appendChild(createEl('span', 'card-sub ocr', order.trx_no || '-'));
     idWrap.appendChild(createEl('span', 'card-table', tableDisplay(order)));
 
-    var rightWrap = createEl('div', 'card-id-wrap');
-    rightWrap.appendChild(createEl('span', 'card-sub', formatClock(order.created_at)));
+    var rightWrap = createEl('div', 'card-meta-right');
+    var timeEl = createEl('span', 'card-time');
+    timeEl.appendChild(createIcon(ICONS.clock, 'icon-sm'));
+    timeEl.appendChild(createEl('span', '', formatClock(order.created_at)));
+    rightWrap.appendChild(timeEl);
 
     head.appendChild(idWrap);
     head.appendChild(rightWrap);
@@ -682,13 +702,10 @@
     var preview = createEl('ul', 'bill-items-preview');
     var items = Array.isArray(order.items) ? order.items : [];
     if (items.length === 0) {
-      preview.appendChild(createEl('li', '', 'Rincian item belum tersedia.'));
+      preview.appendChild(createEl('li', 'line-item-sub', 'Rincian item belum tersedia.'));
     } else {
       items.forEach(function (item) {
-        preview.appendChild(createEl('li', '', buildItemSummaryText(item)));
-        if (item.note && String(item.note).trim() !== '') {
-          preview.appendChild(createEl('li', 'line-item-sub', 'Catatan: ' + String(item.note).trim()));
-        }
+        preview.appendChild(buildBillItemElement(item));
       });
     }
     card.appendChild(preview);
@@ -755,8 +772,11 @@
     idWrap.appendChild(createEl('span', 'card-sub ocr', order.order_no || ('#' + orderId)));
     idWrap.appendChild(createEl('span', 'card-table', tableDisplay(order)));
 
-    var rightWrap = createEl('div', 'card-id-wrap');
-    rightWrap.appendChild(createEl('span', 'card-sub', formatDateTime(payment.confirmed_at)));
+    var rightWrap = createEl('div', 'card-meta-right');
+    var timeEl = createEl('span', 'card-time');
+    timeEl.appendChild(createIcon(ICONS.clock, 'icon-sm'));
+    timeEl.appendChild(createEl('span', '', formatDateTime(payment.confirmed_at)));
+    rightWrap.appendChild(timeEl);
 
     head.appendChild(idWrap);
     head.appendChild(rightWrap);
@@ -771,13 +791,24 @@
     }
     card.appendChild(pills);
 
-    var info = createEl('div', 'card-sub');
-    var infoText = 'Kasir: ' + String(payment.confirmed_by_name || '-');
+    var metaBox = createEl('div', 'trx-meta-box');
+    var cashierRow = createEl('div', 'trx-meta-row');
+    cashierRow.appendChild(createEl('span', '', 'Kasir'));
+    cashierRow.appendChild(createEl('strong', '', String(payment.confirmed_by_name || '-')));
+    metaBox.appendChild(cashierRow);
+
     if (payment.method === 'Tunai' && payment.cash_received_int !== null) {
-      infoText += ' · Diterima ' + formatRupiah(payment.cash_received_int) + ' · Kembali ' + formatRupiah(payment.change_int || 0);
+      var receivedRow = createEl('div', 'trx-meta-row');
+      receivedRow.appendChild(createEl('span', '', 'Diterima'));
+      receivedRow.appendChild(createEl('strong', '', formatRupiah(payment.cash_received_int)));
+      metaBox.appendChild(receivedRow);
+
+      var changeRow = createEl('div', 'trx-meta-row');
+      changeRow.appendChild(createEl('span', '', 'Kembalian'));
+      changeRow.appendChild(createEl('strong', '', formatRupiah(payment.change_int || 0)));
+      metaBox.appendChild(changeRow);
     }
-    info.textContent = infoText;
-    card.appendChild(info);
+    card.appendChild(metaBox);
 
     var totalRow = createEl('div', 'bill-total-row');
     totalRow.appendChild(createEl('span', 'bill-total-label', 'Total Dibayar'));
