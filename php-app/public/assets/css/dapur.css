@@ -146,7 +146,7 @@ body.kitchen-app {
   z-index: 30;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   padding: 16px 12px;
   border-right: 1px solid var(--line);
   transform: translateX(-105%);
@@ -202,19 +202,21 @@ body.kitchen-app {
 .sidebar-nav {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .nav-btn {
   width: 100%;
-  min-height: var(--touch-lg);
-  padding: 0 14px;
+  min-height: var(--touch);
+  padding: 0 12px;
   display: flex;
   align-items: center;
   gap: 10px;
   font: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--ink);
   background-color: transparent;
@@ -276,7 +278,7 @@ body.kitchen-app {
 .sidebar-footer {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
@@ -1504,6 +1506,11 @@ body.kitchen-app {
     overflow: visible;
     padding-left: 10px;
     padding-right: 10px;
+  }
+
+  body.kitchen-app.sidebar-collapsed .sidebar-nav {
+    overflow: visible;
+    padding-right: 0;
   }
 
   body.kitchen-app.sidebar-collapsed .shell {
