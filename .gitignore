@@ -1,2 +1,4 @@
 .env
 node_modules/
+php-app/storage/logs/*.log
+php-app/storage/rate_limits/*.json
