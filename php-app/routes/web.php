@@ -360,6 +360,7 @@ return static function (string $method, string $path, array $appConfig): never {
 
         $viewsDir = realpath(APP_ROOT . '/app/Views');
         $targetViewFile = match (true) {
+            !$isForbidden && $normalizedPath === '/admin' => 'admin.php',
             !$isForbidden && $normalizedPath === '/dapur' => 'dapur.php',
             !$isForbidden && $normalizedPath === '/kasir' => 'kasir.php',
             default => 'workspace_placeholder.php',
