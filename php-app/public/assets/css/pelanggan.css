@@ -68,3 +68,169 @@ body{margin:0}
 @media(pointer:coarse){.app .np .b{min-height:40px}.app .np .c>.b{width:40px;min-width:40px}}
 .notif-list-inner{display:flex;flex-direction:column;gap:0}
 
+/* Penyeragaman Sistem Notifikasi dengan Workspace Admin */
+.app{--primary:#08B0C7;--navy:#171923;--card-subtle:#F8FAFC;--motion:180ms ease}
+.app.dark{--card-subtle:#1C1F2E}
+.glass-surface{background:var(--glass);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+.header-inner{flex-wrap:nowrap;gap:12px}
+.header-brand{min-width:0;flex:1}
+.header-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;flex-shrink:0}
+.notif-anchor{position:relative;display:inline-flex;align-items:center}
+
+.header-actions .header-icon-btn{
+  position:relative;
+  width:40px;
+  height:40px;
+  min-width:40px;
+  min-height:40px;
+  padding:0;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  background:transparent;
+  border:0;
+  border-radius:8px;
+  box-shadow:none;
+  color:var(--ink);
+  cursor:pointer;
+  transition:color var(--motion),opacity var(--motion);
+  -webkit-tap-highlight-color:transparent;
+}
+.header-actions .header-icon-btn:hover:not(:disabled){background:transparent;border:0;box-shadow:none;color:var(--primary);opacity:.9}
+.header-actions .header-icon-btn:active:not(:disabled){background:transparent;border:0;opacity:.65}
+.header-actions .header-icon-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px;background:transparent}
+.header-actions .header-icon-btn:disabled{opacity:.45;cursor:not-allowed}
+.header-actions .header-icon-btn .header-icon,
+.header-actions .header-icon-btn .icon-bell{
+  width:22px;
+  height:22px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.85;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+
+.header-notif-badge{
+  position:absolute;
+  top:4px;
+  right:3px;
+  min-width:17px;
+  height:17px;
+  padding:0 4px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  border-radius:999px;
+  background-color:#DC2626;
+  color:#FFFFFF;
+  font-size:10px;
+  font-weight:800;
+  line-height:1;
+  pointer-events:none;
+}
+.header-notif-badge[hidden]{display:none !important}
+
+.np-popover{
+  position:absolute;
+  top:calc(100% + 10px);
+  right:0;
+  width:min(280px,calc(100vw - 24px));
+  max-height:min(320px,65vh);
+  overflow:auto;
+  z-index:35;
+  padding:8px;
+  border:1px solid var(--line);
+  border-radius:14px;
+  box-shadow:0 8px 24px rgba(0,0,0,.18);
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  animation:npFade 180ms ease-out;
+  font-family:'Plus Jakarta Sans',system-ui,sans-serif;
+  color:var(--ink);
+  text-align:left;
+}
+.np-popover[hidden]{display:none !important}
+@keyframes npFade{from{opacity:0;transform:translateY(-6px) scale(.97)}}
+
+.np-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 2px 6px;font-size:13px}
+.np-head-actions{display:flex;align-items:center;gap:4px}
+.np-btn{
+  min-height:30px;
+  padding:0 8px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background-color:var(--card);
+  color:var(--ink);
+  font:inherit;
+  font-size:12px;
+  font-weight:600;
+  cursor:pointer;
+}
+.np-btn:hover:not(:disabled){border-color:var(--mute)}
+.np-btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.np-btn:disabled{opacity:.5;cursor:default}
+
+.np-list{display:flex;flex-direction:column}
+.np-empty{
+  padding:12px 4px;
+  font-size:12px;
+  color:var(--mute);
+  text-align:center;
+  border-top:1px solid var(--line);
+}
+.np-item{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  column-gap:6px;
+  row-gap:1px;
+  padding:6px 2px;
+  border-top:1px solid var(--line);
+  font-size:13px;
+  cursor:pointer;
+  border-radius:4px;
+  transition:background-color var(--motion);
+}
+.np-item:hover{background-color:var(--card-subtle)}
+.np-item-meta{grid-column:1;font-size:11px;color:var(--mute)}
+.np-item-msg{
+  grid-column:1;
+  font-size:12px;
+  font-weight:600;
+  line-height:1.35;
+  color:var(--mute);
+  word-break:break-word;
+}
+.np-item.is-unread .np-item-msg{color:var(--ink)}
+.np-item-btn{
+  grid-column:2;
+  grid-row:1 / span 2;
+  align-self:center;
+  width:30px;
+  height:30px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  padding:0;
+  border:0;
+  border-radius:8px;
+  background-color:transparent;
+  color:var(--primary);
+  cursor:pointer;
+}
+.np-item-btn:hover:not(:disabled){opacity:.8}
+.np-item-btn:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.np-item-btn:disabled{color:var(--mute);opacity:.45;cursor:default}
+.np-item-btn .i{width:16px;height:16px}
+
+@media (max-width:599px),(pointer:coarse){
+  .header-actions .header-icon-btn{width:44px;height:44px;min-width:44px;min-height:44px}
+  .header-notif-badge{top:6px;right:5px}
+  .np-popover{right:-48px}
+  .np-btn{min-height:40px}
+  .np-item-btn{width:40px;height:40px}
+}
+@media (max-width:380px){
+  .header-actions{gap:2px}
+}

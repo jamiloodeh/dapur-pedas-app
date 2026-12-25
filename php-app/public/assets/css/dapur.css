@@ -1586,7 +1586,7 @@ body.kitchen-app {
   top: 60px;
   right: 12px;
   width: min(280px, calc(100vw - 24px));
-  max-height: min(300px, 60vh);
+  max-height: min(320px, 65vh);
   overflow: auto;
   z-index: 35;
   padding: 8px;
@@ -1674,6 +1674,10 @@ body.kitchen-app {
   font-weight: 600;
   line-height: 1.35;
   word-break: break-word;
+}
+
+.np-item.is-unread .np-item-msg {
+  color: var(--ink);
 }
 
 .np-item-btn {

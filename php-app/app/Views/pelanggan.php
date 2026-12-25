@@ -22,33 +22,40 @@ $safeQr = Security::e($initialQrToken ?? '');
 </head>
 <body data-qr-token="<?= $safeQr ?>">
 <div id="app" class="app">
-<header class="g" style="position: sticky; top: 0; z-index: 2; padding: 12px 16px">
-  <div class="row sp" style="max-width: 1040px; margin: 0 auto">
-    <div>
+<header class="g" style="position: sticky; top: 0; z-index: 20; padding: 12px 16px">
+  <div class="row sp header-inner" style="max-width: 1040px; margin: 0 auto">
+    <div class="header-brand">
       <strong id="restoName" style="font-size: 18px"><?= $safeRestoName ?></strong>
       <div class="m"><span class="ocr" id="tableCode">Meja —</span> · <span id="tableStatus">Memuat…</span></div>
     </div>
-    <button class="b" id="bellBtn" aria-label="Notifikasi" type="button">
-      <svg class="i bell" aria-hidden="true" viewBox="0 0 24 24"><path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path></svg>
-      <span class="badge" id="unreadBadge">0</span>
-    </button>
-    <button class="b ic" id="themeBtn" aria-label="Ganti tema" data-tip="Ganti tema" type="button">
-      <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"></path></svg>
-      <span class="t"><span class="lbl" id="themeLabel">Mode gelap</span></span>
-    </button>
+    <div class="header-actions">
+      <div class="notif-anchor">
+        <button type="button" id="bellBtn" class="header-icon-btn" aria-label="Buka notifikasi" title="Notifikasi" aria-expanded="false" aria-controls="notifPanel">
+          <svg class="i header-icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M10.268 21a2 2 0 0 0 3.464 0"></path>
+            <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path>
+          </svg>
+          <span class="header-notif-badge" id="unreadBadge" hidden>0</span>
+        </button>
+
+        <div id="notifPanel" class="np-popover glass-surface" role="dialog" aria-label="Notifikasi" hidden>
+          <div class="np-head">
+            <strong>Notifikasi</strong>
+            <div class="np-head-actions">
+              <button class="np-btn" id="readAllBtn" type="button" disabled>Tandai semua</button>
+            </div>
+          </div>
+          <div id="notifList" class="np-list"></div>
+        </div>
+      </div>
+
+      <button class="b ic" id="themeBtn" aria-label="Ganti tema" data-tip="Ganti tema" type="button">
+        <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"></path></svg>
+        <span class="t"><span class="lbl" id="themeLabel">Mode gelap</span></span>
+      </button>
+    </div>
   </div>
 </header>
-
-<div id="notifPanel" class="np g" role="dialog" aria-label="Notifikasi">
-  <div class="row sp">
-    <strong>Notifikasi</strong>
-    <button class="b" id="readAllBtn" type="button">
-      <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"></path></svg>
-      Tandai semua
-    </button>
-  </div>
-  <div id="notifList" class="notif-list-inner"></div>
-</div>
 
 <main style="max-width: 1040px; margin: 0 auto; padding: 16px 16px 120px; display: flex; flex-direction: column; gap: 16px">
   <div id="statusMsg" role="status" style="font-weight:600"></div>
@@ -185,8 +192,10 @@ $safeQr = Security::e($initialQrToken ?? '');
   var rootEl = document.getElementById('viewRoot');
   var navEl = document.getElementById('bottomNav');
   var msgEl = document.getElementById('statusMsg');
+  var bellBtn = document.getElementById('bellBtn');
   var notifPanel = document.getElementById('notifPanel');
   var notifList = document.getElementById('notifList');
+  var readAllBtn = document.getElementById('readAllBtn');
   var badgeEl = document.getElementById('unreadBadge');
   var cartBar = document.getElementById('cartBar');
   var cartBarText = document.getElementById('cartBarText');
@@ -325,33 +334,56 @@ $safeQr = Security::e($initialQrToken ?? '');
     msgEl.textContent = state.msg || '';
 
     var unread = state.notifications.filter(function (n) { return !state.readIds[n.id]; }).length;
-    badgeEl.textContent = String(unread);
-    notifPanel.className = state.npOpen ? 'np g open' : 'np g';
+    var badgeText = unread > 9 ? '9+' : String(unread);
+    badgeEl.textContent = badgeText;
+    badgeEl.hidden = unread === 0;
+    bellBtn.setAttribute('aria-expanded', state.npOpen ? 'true' : 'false');
+    bellBtn.setAttribute('aria-label', unread > 0 ? 'Buka notifikasi (' + badgeText + ' belum dibaca)' : 'Buka notifikasi');
+    notifPanel.hidden = !state.npOpen;
+    if (readAllBtn) {
+      readAllBtn.disabled = unread === 0;
+    }
 
     notifList.textContent = '';
     if (!state.notifications.length) {
-      notifList.appendChild(el('span', {}, [svgEl(IC.BellOff), ' Belum ada notifikasi.']));
+      notifList.appendChild(el('div', { class: 'np-empty', text: 'Belum ada notifikasi.' }));
       return;
     }
 
     state.notifications.forEach(function (n) {
       var done = !!state.readIds[n.id];
       var lbl = done ? 'Sudah dibaca' : 'Tandai dibaca';
-      notifList.appendChild(el('div', { class: 'c' }, [
-        el('span', { style: 'color:var(--mute);font-size:12px', text: (n.category || 'Status pesanan') + ' · ' + api.formatTime(n.created_at) }),
-        el('strong', { text: n.message }),
+      notifList.appendChild(el('div', {
+        class: done ? 'np-item' : 'np-item is-unread',
+        onClick: function () {
+          state.readIds[n.id] = true;
+          saveReadIds();
+          state.npOpen = false;
+          if (state.table) {
+            state.page = 'status';
+            state.msg = '';
+            render();
+            loadStatusAndNotifs();
+          } else {
+            renderHeaderAndNotifs();
+          }
+        },
+      }, [
+        el('div', { class: 'np-item-meta', text: (n.category || 'Status pesanan') + ' · ' + api.formatTime(n.created_at) }),
+        el('div', { class: 'np-item-msg', text: n.message }),
         el('button', {
-          class: 'b ic',
+          class: 'np-item-btn',
           type: 'button',
           disabled: done,
           'aria-label': lbl,
-          'data-tip': lbl,
-          onClick: function () {
+          title: lbl,
+          onClick: function (ev) {
+            ev.stopPropagation();
             state.readIds[n.id] = true;
             saveReadIds();
             renderHeaderAndNotifs();
           },
-        }, [svgEl(IC.Check), el('span', { class: 't', text: lbl })]),
+        }, [svgEl(IC.Check)]),
       ]));
     });
   }
@@ -912,12 +944,28 @@ $safeQr = Security::e($initialQrToken ?? '');
     }
   }
 
-  document.getElementById('bellBtn').addEventListener('click', function () {
+  bellBtn.addEventListener('click', function (ev) {
+    ev.stopPropagation();
     state.npOpen = !state.npOpen;
     renderHeaderAndNotifs();
   });
 
-  document.getElementById('readAllBtn').addEventListener('click', function () {
+  document.addEventListener('click', function (ev) {
+    if (!state.npOpen) return;
+    if (notifPanel.contains(ev.target) || bellBtn.contains(ev.target)) return;
+    state.npOpen = false;
+    renderHeaderAndNotifs();
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && state.npOpen) {
+      state.npOpen = false;
+      renderHeaderAndNotifs();
+      bellBtn.focus();
+    }
+  });
+
+  readAllBtn.addEventListener('click', function () {
     state.notifications.forEach(function (n) { state.readIds[n.id] = true; });
     saveReadIds();
     renderHeaderAndNotifs();
