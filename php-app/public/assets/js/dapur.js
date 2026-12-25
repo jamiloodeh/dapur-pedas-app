@@ -243,11 +243,11 @@
 
   // Theme
   function initTheme() {
-    var saved = 'light';
+    var saved = 'dark';
     try {
-      saved = window.localStorage.getItem('dapur_theme') === 'dark' ? 'dark' : 'light';
+      saved = window.localStorage.getItem('dapur_theme') === 'light' ? 'light' : 'dark';
     } catch (_e) {
-      saved = 'light';
+      saved = 'dark';
     }
     applyTheme(saved);
   }
@@ -636,38 +636,31 @@
     var slug = statusSlug(status);
     var nextStatus = order.next_status || null;
     var isProcessing = state.inFlightOrders.has(orderId);
+    var hasAdvance = Boolean(opts.showAdvance && nextStatus);
 
     var card = createEl('article', 'order-card status-' + slug);
 
-    // Header
-    var head = createEl('div', 'order-card-head');
+    // Top row: status pill + time pill
+    var topRow = createEl('div', 'order-top-row');
+    topRow.appendChild(createEl('span', 'status-pill pill-' + slug, status));
+    topRow.appendChild(createEl('span', 'order-time-pill', formatClock(order.created_at)));
+    card.appendChild(topRow);
+
+    // Order ID & table
     var idWrap = createEl('div', 'order-id-wrap');
-    idWrap.appendChild(createEl('strong', 'order-no ocr', order.order_no || ('#' + orderId)));
-    idWrap.appendChild(createEl('span', 'order-table', tableDisplay(order)));
-
-    var meta = createEl('div', 'order-meta');
-    meta.appendChild(createEl('span', 'status-pill pill-' + slug, status));
-    var timeEl = createEl('span', 'order-time');
-    timeEl.appendChild(createIcon(ICONS.clock, 'icon-sm'));
-    timeEl.appendChild(createEl('span', '', formatClock(order.created_at)));
-    meta.appendChild(timeEl);
-
-    head.appendChild(idWrap);
-    head.appendChild(meta);
-    card.appendChild(head);
+    idWrap.appendChild(createEl('strong', 'order-no', order.order_no || ('#' + orderId)));
+    idWrap.appendChild(createEl('span', 'order-table-text', tableDisplay(order)));
+    card.appendChild(idWrap);
 
     if (opts.isOldestWaiting) {
-      var oldest = createEl('span', 'oldest-badge');
-      oldest.appendChild(createIcon(ICONS.alert, 'icon-sm'));
-      oldest.appendChild(createEl('span', '', 'Paling lama menunggu'));
-      card.appendChild(oldest);
+      card.appendChild(createEl('span', 'oldest-badge', 'Paling lama menunggu'));
     }
 
-    // Items
-    var list = createEl('ul', 'items-list');
+    // Items panel
+    var list = createEl('ul', 'items-list order-items-panel');
     var items = Array.isArray(order.items) ? order.items : [];
     if (items.length === 0) {
-      list.appendChild(createEl('li', 'item-note', 'Detail item belum tersedia.'));
+      list.appendChild(createEl('li', 'order-panel-empty', 'Detail item belum tersedia.'));
     } else {
       items.forEach(function (item) {
         list.appendChild(buildItemElement(item));
@@ -675,12 +668,17 @@
     }
     card.appendChild(list);
 
-    // Actions
-    var actions = createEl('div', 'order-actions');
+    if (status === 'Dibatalkan' && order.cancelled_reason) {
+      card.appendChild(createEl('p', 'cancel-reason-note', 'Alasan batal: ' + order.cancelled_reason));
+    }
 
-    var detailBtn = createEl('button', 'btn btn-secondary');
+    card.appendChild(createEl('hr', 'card-divider'));
+
+    // Actions
+    var actions = createEl('div', hasAdvance ? 'order-actions has-advance' : 'order-actions');
+
+    var detailBtn = createEl('button', hasAdvance ? 'btn btn-outline-subtle btn-detail' : 'btn btn-outline-cyan btn-block btn-detail');
     detailBtn.type = 'button';
-    detailBtn.appendChild(createIcon(ICONS.eye, 'icon-sm'));
     detailBtn.appendChild(createEl('span', '', 'Detail'));
     detailBtn.setAttribute('aria-label', 'Lihat rincian pesanan ' + (order.order_no || orderId));
     detailBtn.addEventListener('click', function () {
@@ -688,26 +686,21 @@
     });
     actions.appendChild(detailBtn);
 
-    if (opts.showAdvance && nextStatus) {
+    if (hasAdvance) {
       var advBtn = createEl('button', 'btn btn-primary btn-advance');
       advBtn.type = 'button';
       advBtn.disabled = isProcessing;
       advBtn.setAttribute('aria-busy', isProcessing ? 'true' : 'false');
       if (isProcessing) {
-        advBtn.appendChild(createEl('span', 'spinner'));
+        advBtn.appendChild(createEl('span', 'spinner spinner-navy'));
         advBtn.appendChild(createEl('span', '', 'Memproses...'));
       } else {
-        advBtn.appendChild(createIcon(ICONS.arrow, 'icon-sm'));
         advBtn.appendChild(createEl('span', '', NEXT_ACTION_LABELS[status] || ('Jadikan ' + nextStatus)));
       }
       advBtn.addEventListener('click', function () {
         advanceOrder(orderId, nextStatus, '', advBtn);
       });
       actions.appendChild(advBtn);
-    }
-
-    if (status === 'Dibatalkan' && order.cancelled_reason) {
-      card.appendChild(createEl('p', 'cancel-reason-note', 'Alasan batal: ' + order.cancelled_reason));
     }
 
     card.appendChild(actions);
@@ -759,7 +752,7 @@
       header.appendChild(createEl('span', 'group-count', String(groupOrders.length)));
       section.appendChild(header);
 
-      var grid = createEl('div', 'orders-grid');
+      var grid = createEl('div', 'orders-grid order-grid');
       groupOrders.forEach(function (order) {
         var isOldest = status === 'Menunggu' && Number(order.id || 0) === oldestWaitingId;
         grid.appendChild(buildOrderCard(order, { showAdvance: true, isOldestWaiting: isOldest }));

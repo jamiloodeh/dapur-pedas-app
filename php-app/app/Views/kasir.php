@@ -31,7 +31,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
   <link rel="stylesheet" href="/assets/css/kasir.css">
 </head>
 
-<body class="cashier-app" data-theme="light">
+<body class="cashier-app" data-theme="dark">
   <div id="nav-scrim" class="scrim no-print" hidden></div>
 
   <aside id="sidebar" class="sidebar glass-surface no-print" aria-label="Navigasi Kasir">
@@ -153,8 +153,8 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
           <span id="header-notif-badge" class="header-notif-badge" hidden>0</span>
         </button>
 
-        <button type="button" id="theme-btn" class="header-icon-btn" aria-label="Ganti ke tema gelap"
-          title="Tema terang" aria-pressed="false">
+        <button type="button" id="theme-btn" class="header-icon-btn" aria-label="Ganti ke tema terang"
+          title="Tema gelap" aria-pressed="true">
           <svg class="icon header-icon icon-theme-sun" aria-hidden="true" viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="4"></circle>
             <path
@@ -245,7 +245,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
           <p id="bills-empty-desc">Tagihan baru akan muncul otomatis saat pelanggan memesan.</p>
         </div>
 
-        <div id="bills-grid" class="cards-grid"></div>
+        <div id="bills-grid" class="cards-grid order-grid"></div>
       </section>
 
       <!-- TAB 2: RIWAYAT TRANSAKSI -->
@@ -281,7 +281,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
           <p>Transaksi pembayaran yang sudah dikonfirmasi akan tercatat di sini.</p>
         </div>
 
-        <div id="trx-grid" class="cards-grid"></div>
+        <div id="trx-grid" class="cards-grid order-grid"></div>
       </section>
 
       <!-- TAB 3: NOTIFIKASI -->

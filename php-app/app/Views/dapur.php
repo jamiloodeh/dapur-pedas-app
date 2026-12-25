@@ -31,7 +31,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
   <link rel="stylesheet" href="/assets/css/dapur.css">
 </head>
 
-<body class="kitchen-app" data-theme="light">
+<body class="kitchen-app" data-theme="dark">
   <div id="nav-scrim" class="scrim" hidden></div>
 
   <aside id="sidebar" class="sidebar glass-surface" aria-label="Navigasi Dapur">
@@ -153,8 +153,8 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
           <span id="header-notif-badge" class="header-notif-badge" hidden>0</span>
         </button>
 
-        <button type="button" id="theme-btn" class="header-icon-btn" aria-label="Ganti ke tema gelap"
-          title="Tema terang" aria-pressed="false">
+        <button type="button" id="theme-btn" class="header-icon-btn" aria-label="Ganti ke tema terang"
+          title="Tema gelap" aria-pressed="true">
           <svg class="icon header-icon icon-theme-sun" aria-hidden="true" viewBox="0 0 24 24">
             <circle cx="12" cy="12" r="4"></circle>
             <path
@@ -284,7 +284,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
           <p>Pesanan yang sudah Selesai atau Dibatalkan akan tersimpan di halaman ini.</p>
         </div>
 
-        <div id="history-grid" class="orders-grid"></div>
+        <div id="history-grid" class="orders-grid order-grid"></div>
       </section>
 
       <!-- TAB 3: NOTIFIKASI -->

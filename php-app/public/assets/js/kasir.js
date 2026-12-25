@@ -171,6 +171,11 @@
     return 'Rp ' + n.toLocaleString('id-ID');
   }
 
+  function formatCardRupiah(value) {
+    var n = Math.trunc(Number(value) || 0);
+    return 'Rp' + n.toLocaleString('id-ID');
+  }
+
   function formatClock(isoString) {
     if (window.RestoApi && typeof window.RestoApi.formatTime === 'function') {
       return window.RestoApi.formatTime(isoString) || '-';
@@ -279,11 +284,11 @@
 
   // Theme
   function initTheme() {
-    var saved = 'light';
+    var saved = 'dark';
     try {
-      saved = window.localStorage.getItem('kasir_theme') === 'dark' ? 'dark' : 'light';
+      saved = window.localStorage.getItem('kasir_theme') === 'light' ? 'light' : 'dark';
     } catch (_e) {
-      saved = 'light';
+      saved = 'dark';
     }
     applyTheme(saved);
   }
@@ -639,6 +644,7 @@
     if (status === 'Selesai' || status === 'Siap') return 'pill pill-ok';
     if (status === 'Diproses') return 'pill pill-cyan';
     if (status === 'Diterima') return 'pill pill-info';
+    if (status === 'Dibatalkan') return 'pill pill-err';
     return 'pill pill-warn';
   }
 
@@ -676,33 +682,32 @@
   function buildBillCard(order) {
     var orderId = Number(order.id || 0);
     var isProcessing = state.inFlightOrders.has(orderId);
-    var card = createEl('article', 'bill-card');
+    var isCancelled = String(order.status || '') === 'Dibatalkan';
+    var card = createEl('article', isCancelled ? 'bill-card is-cancelled' : 'bill-card');
 
-    var head = createEl('div', 'card-head');
+    var topRow = createEl('div', 'card-top-row');
+    topRow.appendChild(createEl(
+      'span',
+      isCancelled ? 'pill pill-err pill-dot' : 'pill pill-warn pill-dot',
+      isCancelled ? 'Dibatalkan' : 'Belum dibayar'
+    ));
+    topRow.appendChild(createEl('span', 'card-time-pill', formatClock(order.created_at)));
+    card.appendChild(topRow);
+
     var idWrap = createEl('div', 'card-id-wrap');
-    idWrap.appendChild(createEl('strong', 'card-order-no ocr', order.order_no || ('#' + orderId)));
-    idWrap.appendChild(createEl('span', 'card-sub ocr', order.trx_no || '-'));
-    idWrap.appendChild(createEl('span', 'card-table', tableDisplay(order)));
+    idWrap.appendChild(createEl('strong', 'card-order-no', order.order_no || ('#' + orderId)));
+    idWrap.appendChild(createEl('span', 'card-sub', order.trx_no || '-'));
+    card.appendChild(idWrap);
 
-    var rightWrap = createEl('div', 'card-meta-right');
-    var timeEl = createEl('span', 'card-time');
-    timeEl.appendChild(createIcon(ICONS.clock, 'icon-sm'));
-    timeEl.appendChild(createEl('span', '', formatClock(order.created_at)));
-    rightWrap.appendChild(timeEl);
-
-    head.appendChild(idWrap);
-    head.appendChild(rightWrap);
-    card.appendChild(head);
-
-    var pills = createEl('div', 'pill-row');
+    var pills = createEl('div', 'pill-row card-meta-pills');
+    pills.appendChild(createEl('span', 'pill pill-table', tableDisplay(order)));
     pills.appendChild(createEl('span', kitchenPillClass(String(order.status || 'Menunggu')), 'Dapur: ' + String(order.status || 'Menunggu')));
-    pills.appendChild(createEl('span', 'pill pill-warn', 'Belum dibayar'));
     card.appendChild(pills);
 
-    var preview = createEl('ul', 'bill-items-preview');
+    var preview = createEl('ul', 'bill-items-preview card-items-panel');
     var items = Array.isArray(order.items) ? order.items : [];
     if (items.length === 0) {
-      preview.appendChild(createEl('li', 'line-item-sub', 'Rincian item belum tersedia.'));
+      preview.appendChild(createEl('li', 'card-panel-empty', 'Rincian item belum tersedia.'));
     } else {
       items.forEach(function (item) {
         preview.appendChild(buildBillItemElement(item));
@@ -710,19 +715,20 @@
     }
     card.appendChild(preview);
 
+    card.appendChild(createEl('hr', 'card-divider'));
+
     var totalRow = createEl('div', 'bill-total-row');
     totalRow.appendChild(createEl('span', 'bill-total-label', 'Total Tagihan'));
-    totalRow.appendChild(createEl('strong', 'bill-total-value', formatRupiah(order.total_int)));
+    totalRow.appendChild(createEl('strong', 'bill-total-value', formatCardRupiah(order.total_int)));
     card.appendChild(totalRow);
 
-    var payBtn = createEl('button', 'btn btn-primary btn-block');
+    var payBtn = createEl('button', 'btn btn-primary btn-block card-action-btn');
     payBtn.type = 'button';
     payBtn.disabled = isProcessing;
     if (isProcessing) {
       payBtn.appendChild(createEl('span', 'spinner spinner-navy'));
       payBtn.appendChild(createEl('span', '', 'Memproses...'));
     } else {
-      payBtn.appendChild(createIcon(ICONS.pay, 'icon-sm'));
       payBtn.appendChild(createEl('span', '', 'Proses Bayar'));
     }
     payBtn.addEventListener('click', function () {
@@ -766,24 +772,18 @@
 
     var card = createEl('article', 'bill-card is-paid');
 
-    var head = createEl('div', 'card-head');
+    var topRow = createEl('div', 'card-top-row');
+    topRow.appendChild(createEl('span', 'pill pill-ok pill-dot', 'Lunas'));
+    topRow.appendChild(createEl('span', 'card-time-pill', formatDateTime(payment.confirmed_at)));
+    card.appendChild(topRow);
+
     var idWrap = createEl('div', 'card-id-wrap');
-    idWrap.appendChild(createEl('strong', 'card-order-no ocr', order.trx_no || ('TRX #' + payment.id)));
-    idWrap.appendChild(createEl('span', 'card-sub ocr', order.order_no || ('#' + orderId)));
-    idWrap.appendChild(createEl('span', 'card-table', tableDisplay(order)));
+    idWrap.appendChild(createEl('strong', 'card-order-no', order.trx_no || ('TRX #' + payment.id)));
+    idWrap.appendChild(createEl('span', 'card-sub', order.order_no || ('#' + orderId)));
+    card.appendChild(idWrap);
 
-    var rightWrap = createEl('div', 'card-meta-right');
-    var timeEl = createEl('span', 'card-time');
-    timeEl.appendChild(createIcon(ICONS.clock, 'icon-sm'));
-    timeEl.appendChild(createEl('span', '', formatDateTime(payment.confirmed_at)));
-    rightWrap.appendChild(timeEl);
-
-    head.appendChild(idWrap);
-    head.appendChild(rightWrap);
-    card.appendChild(head);
-
-    var pills = createEl('div', 'pill-row');
-    pills.appendChild(createEl('span', 'pill pill-ok', 'Lunas'));
+    var pills = createEl('div', 'pill-row card-meta-pills');
+    pills.appendChild(createEl('span', 'pill pill-table', tableDisplay(order)));
     var methodPillClass = payment.method === 'Tunai' ? 'pill pill-cyan' : (payment.method === 'QRIS' ? 'pill pill-info' : 'pill pill-ok');
     pills.appendChild(createEl('span', methodPillClass, String(payment.method || '-')));
     if (order.status) {
@@ -791,7 +791,7 @@
     }
     card.appendChild(pills);
 
-    var metaBox = createEl('div', 'trx-meta-box');
+    var metaBox = createEl('div', 'trx-meta-box card-items-panel');
     var cashierRow = createEl('div', 'trx-meta-row');
     cashierRow.appendChild(createEl('span', '', 'Kasir'));
     cashierRow.appendChild(createEl('strong', '', String(payment.confirmed_by_name || '-')));
@@ -800,24 +800,25 @@
     if (payment.method === 'Tunai' && payment.cash_received_int !== null) {
       var receivedRow = createEl('div', 'trx-meta-row');
       receivedRow.appendChild(createEl('span', '', 'Diterima'));
-      receivedRow.appendChild(createEl('strong', '', formatRupiah(payment.cash_received_int)));
+      receivedRow.appendChild(createEl('strong', '', formatCardRupiah(payment.cash_received_int)));
       metaBox.appendChild(receivedRow);
 
       var changeRow = createEl('div', 'trx-meta-row');
       changeRow.appendChild(createEl('span', '', 'Kembalian'));
-      changeRow.appendChild(createEl('strong', '', formatRupiah(payment.change_int || 0)));
+      changeRow.appendChild(createEl('strong', '', formatCardRupiah(payment.change_int || 0)));
       metaBox.appendChild(changeRow);
     }
     card.appendChild(metaBox);
 
+    card.appendChild(createEl('hr', 'card-divider'));
+
     var totalRow = createEl('div', 'bill-total-row');
     totalRow.appendChild(createEl('span', 'bill-total-label', 'Total Dibayar'));
-    totalRow.appendChild(createEl('strong', 'bill-total-value', formatRupiah(payment.total_int || order.total_int)));
+    totalRow.appendChild(createEl('strong', 'bill-total-value', formatCardRupiah(payment.total_int || order.total_int)));
     card.appendChild(totalRow);
 
-    var receiptBtn = createEl('button', 'btn btn-secondary btn-block');
+    var receiptBtn = createEl('button', 'btn btn-outline-cyan btn-block card-action-btn');
     receiptBtn.type = 'button';
-    receiptBtn.appendChild(createIcon(ICONS.receipt, 'icon-sm'));
     receiptBtn.appendChild(createEl('span', '', 'Lihat Struk'));
     receiptBtn.addEventListener('click', function () {
       openReceiptByOrderId(orderId, '');
