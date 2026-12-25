@@ -169,6 +169,7 @@ $safeQr = Security::e($initialQrToken ?? '');
     qty: 1,
     editIndex: null,
     sending: false,
+    refreshingStatus: false,
     msg: '',
   };
 
@@ -756,8 +757,10 @@ $safeQr = Security::e($initialQrToken ?? '');
       state.table ? el('button', {
         class: 'b',
         type: 'button',
-        onClick: loadStatusAndNotifs,
-      }, [svgEl(IC.Refresh), 'Muat ulang']) : null,
+        disabled: state.refreshingStatus,
+        'aria-busy': state.refreshingStatus ? 'true' : 'false',
+        onClick: function () { loadStatusAndNotifs(true); },
+      }, [svgEl(IC.Refresh), state.refreshingStatus ? 'Memuat…' : 'Muat ulang']) : null,
     ]));
 
     if (!state.table) {
@@ -874,7 +877,7 @@ $safeQr = Security::e($initialQrToken ?? '');
       state.cart = [];
       state.page = 'status';
       state.msg = 'Pesanan berhasil dikirim ke dapur.';
-      await loadStatusAndNotifs();
+      await loadStatusAndNotifs(false);
     } catch (_) {
       state.sending = false;
       state.msg = 'Terjadi gangguan jaringan saat mengirim pesanan.';
@@ -882,22 +885,44 @@ $safeQr = Security::e($initialQrToken ?? '');
     }
   }
 
-  async function loadStatusAndNotifs() {
-    if (!state.qrToken) return;
+  async function loadStatusAndNotifs(isManual) {
+    if (!state.qrToken || state.refreshingStatus) return;
+    state.refreshingStatus = true;
+    if (isManual) {
+      state.msg = '';
+      render();
+    }
     var q = '?qr_token=' + encodeURIComponent(state.qrToken);
     try {
       var results = await Promise.all([
         api.get('/api/public/orders/status' + q),
         api.get('/api/public/notifications' + q),
       ]);
-      if (results[0].ok && Array.isArray(results[0].data)) {
-        state.orders = results[0].data;
+      var statusRes = results[0];
+      var notifRes = results[1];
+      if (statusRes.ok && Array.isArray(statusRes.data)) {
+        state.orders = statusRes.data;
       }
-      if (results[1].ok && Array.isArray(results[1].data)) {
-        state.notifications = results[1].data;
+      if (notifRes.ok && Array.isArray(notifRes.data)) {
+        state.notifications = notifRes.data;
       }
+      if (isManual) {
+        if (!statusRes.ok) {
+          state.msg = statusRes.error || 'Gagal memuat ulang status pesanan. Data sebelumnya tetap ditampilkan.';
+        } else if (!notifRes.ok) {
+          state.msg = notifRes.error || 'Status diperbarui, namun notifikasi gagal dimuat ulang.';
+        } else {
+          state.msg = 'Status pesanan diperbarui.';
+        }
+      }
+    } catch (_) {
+      if (isManual) {
+        state.msg = 'Gagal memuat ulang status pesanan karena gangguan jaringan. Data sebelumnya tetap ditampilkan.';
+      }
+    } finally {
+      state.refreshingStatus = false;
       render();
-    } catch (_) {}
+    }
   }
 
   async function bootstrap() {
@@ -980,12 +1005,6 @@ $safeQr = Security::e($initialQrToken ?? '');
     state.page = 'cart';
     render();
   });
-
-  window.setInterval(function () {
-    if (state.page === 'status' && state.table && document.visibilityState === 'visible') {
-      loadStatusAndNotifs();
-    }
-  }, 10000);
 
   bootstrap();
 })();

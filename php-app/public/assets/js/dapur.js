@@ -1,7 +1,6 @@
 (function () {
   'use strict';
 
-  var REFRESH_INTERVAL_MS = 10000;
   var ACTIVE_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap'];
   var ALL_STATUSES = ['Menunggu', 'Diterima', 'Diproses', 'Siap', 'Selesai'];
 
@@ -44,7 +43,6 @@
     markingAll: false,
     isRefreshing: false,
     isLoggingOut: false,
-    refreshTimer: null,
     toastTimer: null,
     openDetailId: null,
     openDetailOrder: null,
@@ -196,7 +194,6 @@
   function redirectToLogin() {
     if (state.redirecting) return;
     state.redirecting = true;
-    stopAutoRefresh();
     window.location.replace('/login');
   }
 
@@ -235,9 +232,7 @@
   function updateSyncTimestamp() {
     state.lastUpdatedText = 'Diperbarui ' + nowClock();
     if (lastUpdatedEl) {
-      lastUpdatedEl.textContent = document.hidden
-        ? state.lastUpdatedText + ' · Jeda otomatis'
-        : state.lastUpdatedText + ' · Otomatis 10 dtk';
+      lastUpdatedEl.textContent = state.lastUpdatedText + ' · Muat ulang manual';
     }
   }
 
@@ -481,6 +476,7 @@
     if (showSpinner) {
       refreshBtn.classList.add('is-loading');
       refreshBtn.setAttribute('aria-busy', 'true');
+      refreshBtn.disabled = true;
     }
 
     try {
@@ -500,6 +496,7 @@
       if (showSpinner) {
         refreshBtn.classList.remove('is-loading');
         refreshBtn.removeAttribute('aria-busy');
+        refreshBtn.disabled = false;
       }
     }
   }
@@ -1190,24 +1187,6 @@
     }
   }
 
-  // Auto-refresh (10 detik, jeda saat tab tidak terlihat)
-  function startAutoRefresh() {
-    stopAutoRefresh();
-    if (document.hidden || state.redirecting) return;
-    state.refreshTimer = setInterval(function () {
-      if (!document.hidden) {
-        refreshActiveData(true);
-      }
-    }, REFRESH_INTERVAL_MS);
-  }
-
-  function stopAutoRefresh() {
-    if (state.refreshTimer) {
-      clearInterval(state.refreshTimer);
-      state.refreshTimer = null;
-    }
-  }
-
   // Logout
   async function handleLogout() {
     if (state.isLoggingOut || !window.RestoApi) return;
@@ -1360,21 +1339,8 @@
     }
   });
 
-  document.addEventListener('visibilitychange', function () {
-    if (document.hidden) {
-      stopAutoRefresh();
-      if (state.lastUpdatedText && lastUpdatedEl) {
-        lastUpdatedEl.textContent = state.lastUpdatedText + ' · Jeda otomatis';
-      }
-    } else {
-      refreshActiveData(true);
-      startAutoRefresh();
-    }
-  });
-
   // Init
   initTheme();
   initSidebarCollapse();
   refreshActiveData(false);
-  startAutoRefresh();
 })();

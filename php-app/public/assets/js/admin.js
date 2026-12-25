@@ -2709,9 +2709,11 @@
 
   var activeRefreshCount = 0;
   refreshBtn.addEventListener('click', function () {
+    if (activeRefreshCount > 0) return;
     activeRefreshCount += 1;
     refreshBtn.classList.add('is-loading');
     refreshBtn.setAttribute('aria-busy', 'true');
+    refreshBtn.disabled = true;
     Promise.allSettled([
       Promise.resolve(loadActiveTabData(false)),
       Promise.resolve(fetchNotifications(true)),
@@ -2720,6 +2722,7 @@
       if (activeRefreshCount === 0) {
         refreshBtn.classList.remove('is-loading');
         refreshBtn.removeAttribute('aria-busy');
+        refreshBtn.disabled = false;
       }
     });
   });
