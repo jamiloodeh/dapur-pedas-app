@@ -8,9 +8,11 @@ use App\Controllers\CashierController;
 use App\Controllers\CustomerController;
 use App\Controllers\KitchenController;
 use App\Controllers\ReportController;
+use App\Helpers\LoginRateLimiter;
 use App\Helpers\Response;
 use App\Helpers\Security;
 use App\Middleware\AuthMiddleware;
+use App\Models\User;
 use App\Repositories\MySQL\Database;
 use App\Repositories\MySQL\MySqlCatalogRepository;
 use App\Repositories\MySQL\MySqlNotificationRepository;
@@ -37,7 +39,8 @@ return static function (string $method, string $path, array $appConfig): never {
     $staffRepository = new MySqlStaffRepository($database);
     $authService = new AuthService($userRepository);
     $authMiddleware = new AuthMiddleware($authService);
-    $authController = new AuthController($authService);
+    $loginRateLimiter = new LoginRateLimiter(APP_ROOT . '/storage/rate_limits');
+    $authController = new AuthController($authService, $loginRateLimiter);
 
     $catalogRepository = new MySqlCatalogRepository($database);
     $tableRepository = new MySqlTableRepository($database);
@@ -273,6 +276,107 @@ return static function (string $method, string $path, array $appConfig): never {
     }
     if (in_array($method, ['POST', 'PATCH'], true) && preg_match('#^/api/admin/notifications/(\d+)/read$#', $normalizedPath, $m)) {
         $reportController->markNotificationRead((int) $m[1]);
+    }
+
+    // ---- Tampilan Login Staf & Placeholder Ruang Kerja (Admin, Dapur, Kasir) ----
+    $roleHomeMap = [
+        User::ROLE_ADMIN => '/admin',
+        User::ROLE_DAPUR => '/dapur',
+        User::ROLE_KASIR => '/kasir',
+    ];
+
+    $workspaceRoutes = [
+        '/admin' => [
+            'role' => User::ROLE_ADMIN,
+            'title' => 'Ruang Kerja Admin',
+            'description' => 'Autentikasi Admin berhasil. Dashboard, laporan, katalog, meja, dan pengaturan penuh akan hadir pada tahap berikutnya.',
+        ],
+        '/dapur' => [
+            'role' => User::ROLE_DAPUR,
+            'title' => 'Ruang Kerja Dapur',
+            'description' => 'Autentikasi Dapur berhasil. Antrean pesanan dan pembaruan status masakan akan hadir pada tahap berikutnya.',
+        ],
+        '/kasir' => [
+            'role' => User::ROLE_KASIR,
+            'title' => 'Ruang Kerja Kasir',
+            'description' => 'Autentikasi Kasir berhasil. Daftar tagihan, pembayaran manual, dan cetak struk akan hadir pada tahap berikutnya.',
+        ],
+    ];
+
+    $resolveRestaurantName = static function () use ($settingsRepository): string {
+        $name = 'Dapur Pedas';
+        try {
+            $settings = $settingsRepository->getRestaurantSettings();
+            if ($settings !== null && trim((string) ($settings['name'] ?? '')) !== '') {
+                $name = (string) $settings['name'];
+            }
+        } catch (\Throwable) {
+            // Gunakan nama fallback aman apabila koneksi database atau skema belum tersedia.
+        }
+        return $name;
+    };
+
+    if ($method === 'GET' && $normalizedPath === '/login') {
+        $currentUser = $authService->currentUser();
+        if ($currentUser !== null) {
+            $currentRole = (string) ($currentUser['role'] ?? '');
+            if (isset($roleHomeMap[$currentRole])) {
+                Security::sendSecurityHeaders();
+                header('Cache-Control: no-store');
+                header('Location: ' . $roleHomeMap[$currentRole], true, 302);
+                exit;
+            }
+        }
+
+        $viewsDir = realpath(APP_ROOT . '/app/Views');
+        $viewPath = $viewsDir !== false ? realpath($viewsDir . '/login.php') : false;
+        if ($viewsDir === false || $viewPath === false || !str_starts_with($viewPath, $viewsDir . DIRECTORY_SEPARATOR)) {
+            Response::json(['ok' => false, 'error' => 'Halaman login tidak ditemukan.'], 404);
+        }
+
+        Security::sendSecurityHeaders();
+        header('Cache-Control: no-store');
+        http_response_code(200);
+        header('Content-Type: text/html; charset=utf-8');
+
+        $csrfToken = Security::csrfToken();
+        $restaurantName = $resolveRestaurantName();
+        require $viewPath;
+        exit;
+    }
+
+    if ($method === 'GET' && isset($workspaceRoutes[$normalizedPath])) {
+        $currentUser = $authService->currentUser();
+        if ($currentUser === null) {
+            Security::sendSecurityHeaders();
+            header('Cache-Control: no-store');
+            header('Location: /login', true, 302);
+            exit;
+        }
+
+        $viewsDir = realpath(APP_ROOT . '/app/Views');
+        $viewPath = $viewsDir !== false ? realpath($viewsDir . '/workspace_placeholder.php') : false;
+        if ($viewsDir === false || $viewPath === false || !str_starts_with($viewPath, $viewsDir . DIRECTORY_SEPARATOR)) {
+            Response::json(['ok' => false, 'error' => 'Halaman ruang kerja tidak ditemukan.'], 404);
+        }
+
+        $routeMeta = $workspaceRoutes[$normalizedPath];
+        $userRole = (string) ($currentUser['role'] ?? '');
+        $isForbidden = $userRole !== $routeMeta['role'];
+
+        Security::sendSecurityHeaders();
+        header('Cache-Control: no-store');
+        http_response_code($isForbidden ? 403 : 200);
+        header('Content-Type: text/html; charset=utf-8');
+
+        $csrfToken = Security::csrfToken();
+        $restaurantName = $resolveRestaurantName();
+        $workspaceTitle = $routeMeta['title'];
+        $workspaceDescription = $routeMeta['description'];
+        $ownWorkspaceUrl = $roleHomeMap[$userRole] ?? '/login';
+
+        require $viewPath;
+        exit;
     }
 
     // ---- Tampilan Terintegrasi Tahap 7 (Halaman Pertama: Pelanggan) ----

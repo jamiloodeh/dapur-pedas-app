@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Helpers\Logger;
+use App\Helpers\LoginRateLimiter;
 use App\Helpers\Response;
 use App\Helpers\Security;
 use App\Middleware\AuthMiddleware;
@@ -13,9 +14,14 @@ use RuntimeException;
 
 final class AuthController
 {
+    private readonly LoginRateLimiter $rateLimiter;
+
     public function __construct(
         private readonly AuthService $auth,
+        ?LoginRateLimiter $rateLimiter = null,
     ) {
+        $storageBase = defined('APP_ROOT') ? APP_ROOT . '/storage/rate_limits' : dirname(__DIR__, 2) . '/storage/rate_limits';
+        $this->rateLimiter = $rateLimiter ?? new LoginRateLimiter($storageBase);
     }
 
     public function csrf(): never
@@ -54,6 +60,20 @@ final class AuthController
 
         $username = isset($payload['username']) && is_string($payload['username']) ? $payload['username'] : '';
         $password = isset($payload['password']) && is_string($payload['password']) ? $payload['password'] : '';
+        $cleanUsername = trim($username);
+        $clientIp = $this->resolveClientIp();
+
+        if ($cleanUsername !== '' && $password !== '' && mb_strlen($cleanUsername, 'UTF-8') <= 60) {
+            $limitState = $this->rateLimiter->status($cleanUsername, $clientIp);
+            if ($limitState['blocked']) {
+                header('Retry-After: ' . $limitState['retry_after']);
+                Logger::warning('Login blocked by rate limit', ['username' => $cleanUsername]);
+                Response::json([
+                    'ok' => false,
+                    'error' => LoginRateLimiter::formatWaitMessage($limitState['retry_after']),
+                ], 429);
+            }
+        }
 
         try {
             $result = $this->auth->attemptLogin($username, $password);
@@ -66,10 +86,26 @@ final class AuthController
         }
 
         if (!$result['ok']) {
+            if ($result['status'] === 401 && $cleanUsername !== '') {
+                $updatedLimit = $this->rateLimiter->recordFailure($cleanUsername, $clientIp);
+                if ($updatedLimit['blocked']) {
+                    header('Retry-After: ' . $updatedLimit['retry_after']);
+                    Logger::warning('Login lockout triggered', ['username' => $cleanUsername]);
+                    Response::json([
+                        'ok' => false,
+                        'error' => LoginRateLimiter::formatWaitMessage($updatedLimit['retry_after']),
+                    ], 429);
+                }
+            }
+
             Response::json([
                 'ok' => false,
                 'error' => $result['error'] ?? 'Gagal masuk.',
             ], $result['status']);
+        }
+
+        if ($cleanUsername !== '') {
+            $this->rateLimiter->reset($cleanUsername, $clientIp);
         }
 
         Response::json([
@@ -123,5 +159,13 @@ final class AuthController
         }
 
         return null;
+    }
+
+    private function resolveClientIp(): string
+    {
+        $remoteAddr = $_SERVER['REMOTE_ADDR'] ?? '';
+        return is_string($remoteAddr) && trim($remoteAddr) !== ''
+            ? trim($remoteAddr)
+            : 'unknown';
     }
 }
