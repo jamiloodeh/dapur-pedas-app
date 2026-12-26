@@ -22,6 +22,7 @@ use App\Repositories\Contracts\OrderRepositoryInterface;
 use App\Repositories\Contracts\PaymentRepositoryInterface;
 use App\Repositories\Contracts\SettingsRepositoryInterface;
 use App\Repositories\Contracts\TableRepositoryInterface;
+use App\Repositories\Contracts\TableSessionRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\CashierService;
 use App\Services\KitchenService;
@@ -86,7 +87,7 @@ final class TestCatalogRepo implements CatalogRepositoryInterface
     public function deleteAddon(int $id): void {}
 }
 
-final class TestTableRepo implements TableRepositoryInterface
+final class TestTableRepo implements TableRepositoryInterface, TableSessionRepositoryInterface
 {
     /** @var array<int, array<string, mixed>> */
     public array $tables = [
@@ -155,6 +156,139 @@ final class TestTableRepo implements TableRepositoryInterface
             }
         }
         return true;
+    }
+
+    public function getSessionSummariesByTableIds(array $tableIds): array
+    {
+        $out = [];
+        if ($this->orderRepo === null) {
+            return $out;
+        }
+        foreach ($tableIds as $tid) {
+            $tid = (int) $tid;
+            $picked = null;
+            foreach (array_reverse($this->orderRepo->sessions, true) as $s) {
+                if ((int) ($s['table_id'] ?? 0) !== $tid) {
+                    continue;
+                }
+                if (($s['status'] ?? '') === 'Aktif') {
+                    $picked = $s;
+                    break;
+                }
+                if ($picked === null) {
+                    $picked = $s;
+                }
+            }
+            if ($picked === null) {
+                continue;
+            }
+            $sid = (int) $picked['id'];
+            $orderCount = 0;
+            $paidCount = 0;
+            $unpaidCount = 0;
+            $cancelledCount = 0;
+            foreach ($this->orderRepo->orders as $o) {
+                if ((int) ($o['session_id'] ?? 0) !== $sid) {
+                    continue;
+                }
+                if (($o['status'] ?? '') === 'Dibatalkan') {
+                    $cancelledCount++;
+                    continue;
+                }
+                $orderCount++;
+                if (($o['payment_status'] ?? 'Belum') === 'Lunas') {
+                    $paidCount++;
+                } else {
+                    $unpaidCount++;
+                }
+            }
+            $out[$tid] = array_merge($picked, [
+                'order_count' => $orderCount,
+                'paid_order_count' => $paidCount,
+                'unpaid_order_count' => $unpaidCount,
+                'cancelled_order_count' => $cancelledCount,
+            ]);
+        }
+        return $out;
+    }
+
+    public function closeTableSessionAtomic(int $tableId): array
+    {
+        if (!isset($this->tables[$tableId])) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+        if ($this->orderRepo === null) {
+            return ['ok' => false, 'status' => 500, 'error' => 'Order repo belum terpasang.'];
+        }
+        $activeId = null;
+        foreach (array_reverse($this->orderRepo->sessions, true) as $sid => $s) {
+            if ((int) ($s['table_id'] ?? 0) === $tableId && ($s['status'] ?? '') === 'Aktif') {
+                $activeId = (int) $sid;
+                break;
+            }
+        }
+        if ($activeId === null) {
+            return ['ok' => false, 'status' => 409, 'error' => 'Tidak ada sesi aktif yang dapat ditutup pada meja ini.'];
+        }
+        foreach ($this->orderRepo->orders as $o) {
+            if ((int) ($o['table_id'] ?? 0) === $tableId && ($o['status'] ?? '') !== 'Dibatalkan' && ($o['payment_status'] ?? 'Belum') !== 'Lunas') {
+                return ['ok' => false, 'status' => 409, 'error' => 'Masih ada tagihan belum dibayar pada meja ini.'];
+            }
+        }
+        foreach ($this->orderRepo->sessions as $sid => $s) {
+            if ((int) ($s['table_id'] ?? 0) === $tableId && ($s['status'] ?? '') === 'Aktif') {
+                $this->orderRepo->sessions[$sid]['status'] = 'Selesai';
+                $this->orderRepo->sessions[$sid]['closed_at'] = gmdate('c');
+            }
+        }
+        $this->tables[$tableId]['status'] = $this->tables[$tableId]['is_active'] ? 'Tersedia' : 'Nonaktif';
+        $summaries = $this->getSessionSummariesByTableIds([$tableId]);
+        return ['ok' => true, 'status' => 200, 'data' => $this->tables[$tableId], 'session' => $summaries[$tableId] ?? null];
+    }
+
+    public function reopenTableSessionAtomic(int $tableId, ?int $sessionId = null): array
+    {
+        if (!isset($this->tables[$tableId])) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+        if ($this->orderRepo === null) {
+            return ['ok' => false, 'status' => 500, 'error' => 'Order repo belum terpasang.'];
+        }
+        if (!($this->tables[$tableId]['is_active'] ?? false) || ($this->tables[$tableId]['status'] ?? '') === 'Nonaktif') {
+            return ['ok' => false, 'status' => 409, 'error' => 'Meja sedang nonaktif.'];
+        }
+        $target = null;
+        if ($sessionId !== null) {
+            if (!isset($this->orderRepo->sessions[$sessionId]) || (int) ($this->orderRepo->sessions[$sessionId]['table_id'] ?? 0) !== $tableId) {
+                return ['ok' => false, 'status' => 404, 'error' => 'Sesi meja tidak ditemukan.'];
+            }
+            $target = $this->orderRepo->sessions[$sessionId];
+            if (($target['status'] ?? '') === 'Aktif') {
+                return ['ok' => false, 'status' => 409, 'error' => 'Sesi meja ini sudah dalam keadaan aktif.'];
+            }
+        }
+        foreach ($this->orderRepo->sessions as $s) {
+            if ((int) ($s['table_id'] ?? 0) === $tableId && ($s['status'] ?? '') === 'Aktif') {
+                return ['ok' => false, 'status' => 409, 'error' => 'Meja ini sudah memiliki sesi aktif.'];
+            }
+        }
+        if ($target === null) {
+            foreach (array_reverse($this->orderRepo->sessions, true) as $s) {
+                if ((int) ($s['table_id'] ?? 0) === $tableId && ($s['status'] ?? '') === 'Selesai') {
+                    $target = $s;
+                    break;
+                }
+            }
+        }
+        if ($target === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Tidak ada sesi tertutup yang dapat dibuka kembali.'];
+        }
+        $tid = (int) $target['id'];
+        $this->orderRepo->sessions[$tid]['status'] = 'Aktif';
+        $this->orderRepo->sessions[$tid]['closed_at'] = null;
+        $this->tables[$tableId]['status'] = 'Aktif';
+        $summaries = $this->getSessionSummariesByTableIds([$tableId]);
+        return ['ok' => true, 'status' => 200, 'data' => $this->tables[$tableId], 'session' => $summaries[$tableId] ?? null];
     }
 }
 
@@ -341,12 +475,6 @@ final class TestPaymentRepo implements PaymentRepositoryInterface
         $this->payments[$id] = $row;
         if ($this->orderRepo !== null && isset($this->orderRepo->orders[$orderId])) {
             $this->orderRepo->orders[$orderId]['payment_status'] = 'Lunas';
-            if ($this->tableRepo !== null) {
-                $sessionId = (int) ($this->orderRepo->orders[$orderId]['session_id'] ?? 0);
-                if ($sessionId > 0) {
-                    $this->tableRepo->closeSessionIfComplete($sessionId, (string) ($paymentData['confirmed_at'] ?? gmdate('c')));
-                }
-            }
         }
         return $row;
     }
@@ -479,8 +607,11 @@ check('Aktif', $tableRepo->tables[1]['status'], 'Meja tetap Aktif setelah Selesa
 $pay = $cashierSvc->confirmPayment($orderId, 'Tunai', 50000, 1, 'Kasir Satu', User::ROLE_KASIR);
 check(201, $pay['status'], 'Pembayaran Tunai berhasil');
 check(8000, $pay['data']['payment']['change_int'], 'Kembalian otomatis 8000');
-check('Selesai', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi otomatis Selesai setelah Lunas & Selesai');
-check('Tersedia', $tableRepo->tables[1]['status'], 'Meja otomatis Tersedia setelah Lunas & Selesai');
+check('Aktif', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi tetap Aktif setelah Lunas & Selesai sampai ditutup manual');
+check('Aktif', $tableRepo->tables[1]['status'], 'Meja tetap Aktif setelah Lunas & Selesai sampai ditutup manual');
+check(200, $tableRepo->closeTableSessionAtomic(1)['status'], 'Penutupan manual sesi pertama berhasil');
+check('Selesai', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi berubah Selesai setelah ditutup manual');
+check('Tersedia', $tableRepo->tables[1]['status'], 'Meja kembali Tersedia setelah ditutup manual');
 
 // 5. Pembayaran ganda ditolak.
 check(409, $cashierSvc->confirmPayment($orderId, 'QRIS', null, 2, 'Admin Satu', User::ROLE_ADMIN, true)['status'], 'Pembayaran ganda ditolak 409');
@@ -579,8 +710,11 @@ $kitchenSvc->advanceOrderStatus($m04OrderId, 'Diterima', 9, User::ROLE_DAPUR);
 $kitchenSvc->advanceOrderStatus($m04OrderId, 'Diproses', 9, User::ROLE_DAPUR);
 $kitchenSvc->advanceOrderStatus($m04OrderId, 'Siap', 9, User::ROLE_DAPUR);
 $kitchenSvc->advanceOrderStatus($m04OrderId, 'Selesai', 9, User::ROLE_DAPUR);
-check('Selesai', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 otomatis Selesai lewat KitchenService walau sesi lain belum selesai');
-check('Tersedia', $tableRepo->tables[2]['status'], 'Meja M04 otomatis Tersedia');
+check('Aktif', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 tetap Aktif setelah Lunas & Selesai sebelum ditutup manual');
+check('Aktif', $tableRepo->tables[2]['status'], 'Meja M04 tetap Aktif sebelum ditutup manual');
+check(200, $tableRepo->closeTableSessionAtomic(2)['status'], 'Sesi M04 berhasil ditutup manual');
+check('Selesai', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 berubah Selesai setelah ditutup manual');
+check('Tersedia', $tableRepo->tables[2]['status'], 'Meja M04 kembali Tersedia setelah ditutup manual');
 
 // Meja Nonaktif tidak boleh berubah status menjadi Tersedia.
 $nonaktifSession = $orderRepo->createTableSession(2);
@@ -677,8 +811,8 @@ check(409, $cashierSvc->confirmPayment($cancelOrderId, 'Tunai', 20000, 1, 'Kasir
 
 $historyIds = array_map(static fn (array $o): int => (int) ($o['id'] ?? 0), $kitchenSvc->getHistory(50)['data']);
 check(true, in_array($cancelOrderId, $historyIds, true), 'Pesanan Dibatalkan muncul di Riwayat dapur');
-check('Selesai', $orderRepo->sessions[$cancelSessionId]['status'], 'Sesi otomatis ditutup jika satu-satunya pesanan dibatalkan');
-check('Tersedia', $tableRepo->tables[2]['status'], 'Meja otomatis kembali Tersedia setelah satu-satunya pesanan dibatalkan');
+check('Aktif', $orderRepo->sessions[$cancelSessionId]['status'], 'Sesi tetap Aktif walau pesanan dibatalkan (tutup sesi hanya manual)');
+check('Aktif', $tableRepo->tables[2]['status'], 'Meja tetap Aktif agar pelanggan bisa memesan ulang');
 
 // Pesanan yang sudah Diterima tidak boleh dibatalkan oleh Dapur.
 $acceptedOrderRes = $orderSvc->createOrder('tok-m04-valid', [
@@ -687,6 +821,61 @@ $acceptedOrderRes = $orderSvc->createOrder('tok-m04-valid', [
 $acceptedOrderId = (int) $acceptedOrderRes['data']['id'];
 check(200, $kitchenSvc->advanceOrderStatus($acceptedOrderId, 'Diterima', 9, User::ROLE_DAPUR)['status'], 'Pesanan berpindah ke Diterima');
 check(409, $kitchenSvc->cancelOrder($acceptedOrderId, 'Sudah terlanjur dimasak', 9, User::ROLE_DAPUR)['status'], 'Pesanan berstatus Diterima ditolak dibatalkan 409');
+
+// 13. Uji skenario lengkap Buka Kembali Sesi Meja 03 & pembedaan sesi lama vs sesi baru.
+// Pastikan tidak ada order Belum Lunas pada M03 agar bisa ditutup manual (hapus dummy order 9999 yang dibuat di uji 8).
+unset($orderRepo->orders[9999]);
+$closeM03 = $tableRepo->closeTableSessionAtomic(1);
+if ($closeM03['status'] === 409) {
+    // Jika masih ada order belum bayar lain dari uji rate limit, lunasi semua order M03 khusus untuk skenario ini.
+    foreach ($orderRepo->orders as $oid => $o) {
+        if ((int) ($o['table_id'] ?? 0) === 1 && ($o['status'] ?? '') !== 'Dibatalkan' && ($o['payment_status'] ?? 'Belum') !== 'Lunas') {
+            $orderRepo->orders[$oid]['payment_status'] = 'Lunas';
+        }
+    }
+    $closeM03 = $tableRepo->closeTableSessionAtomic(1);
+}
+check(200, $closeM03['status'], 'Sesi M03 ditutup manual setelah seluruh pesanan lunas');
+$closedSessionId = (int) ($closeM03['session']['id'] ?? 0);
+check(true, $closedSessionId > 0, 'ID sesi tertutup M03 valid');
+$paymentCountBeforeReopen = count($paymentRepo->payments);
+
+// Reopen sesi yang sama.
+$reopenOk = $tableRepo->reopenTableSessionAtomic(1, $closedSessionId);
+check(200, $reopenOk['status'], 'Sesi tertutup M03 berhasil dibuka kembali');
+check($closedSessionId, (int) ($reopenOk['session']['id'] ?? 0), 'ID sesi setelah dibuka kembali tetap sama');
+check('Aktif', $orderRepo->sessions[$closedSessionId]['status'], 'Status sesi kembali Aktif');
+check(null, $orderRepo->sessions[$closedSessionId]['closed_at'], 'closed_at dikosongkan saat dibuka kembali');
+check('Aktif', $tableRepo->tables[1]['status'], 'Status meja M03 kembali Aktif');
+check($paymentCountBeforeReopen, count($paymentRepo->payments), 'Data pembayaran sebelumnya tidak berubah saat reopen');
+
+// Edge case: reopen sesi yang sudah Aktif -> 409; sesi tidak ada -> 404.
+check(409, $tableRepo->reopenTableSessionAtomic(1, $closedSessionId)['status'], 'Membuka kembali sesi yang sudah aktif ditolak 409');
+check(404, $tableRepo->reopenTableSessionAtomic(1, 999999)['status'], 'Membuka kembali sesi yang tidak ada ditolak 404');
+check(404, $tableRepo->reopenTableSessionAtomic(999, $closedSessionId)['status'], 'Membuka kembali sesi pada meja tidak ada ditolak 404');
+
+// Pelanggan lama scan QR dan tambah pesanan -> masuk ke sesi yang SAMA.
+$extraOrder = $orderSvc->createOrder('tok-m03-valid', [
+    ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => 'Pesanan tambahan'],
+]);
+check(201, $extraOrder['status'], 'Pesanan tambahan pada sesi dibuka kembali berhasil');
+$extraOrderId = (int) $extraOrder['data']['id'];
+check($closedSessionId, (int) $orderRepo->orders[$extraOrderId]['session_id'], 'Pesanan tambahan terhubung ke ID sesi yang sama');
+
+// Lunasi pesanan tambahan, tutup sesi secara manual, lalu pelanggan baru pesan -> buat SESI BARU.
+check(201, $cashierSvc->confirmPayment($extraOrderId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR)['status'], 'Pesanan tambahan dilunasi');
+check('Aktif', $orderRepo->sessions[$closedSessionId]['status'], 'Sesi tetap Aktif sampai ditutup manual lagi');
+check(200, $tableRepo->closeTableSessionAtomic(1)['status'], 'Sesi lama ditutup kembali setelah pelanggan lama selesai');
+check('Selesai', $orderRepo->sessions[$closedSessionId]['status'], 'Sesi lama kembali berstatus Selesai');
+check([], $orderSvc->getTableOrderStatus('tok-m03-valid')['data'], 'Scan QR setelah sesi ditutup tidak menampilkan pesanan pelanggan lama');
+
+$newCustomerOrder = $orderSvc->createOrder('tok-m03-valid', [
+    ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => 'Pelanggan baru'],
+]);
+check(201, $newCustomerOrder['status'], 'Pelanggan baru berhasil membuat pesanan');
+$newSessionId = (int) $orderRepo->orders[(int) $newCustomerOrder['data']['id']]['session_id'];
+check(true, $newSessionId !== $closedSessionId, 'Pelanggan baru mendapatkan ID sesi BARU yang berbeda');
+check('Selesai', $orderRepo->sessions[$closedSessionId]['status'], 'Sesi lama tetap Selesai dan utuh saat sesi baru berjalan');
 
 echo "Seluruh pengujian unit/logika in-memory selesai dan lulus.\n";
 echo "CATATAN: Uji in-memory BUKAN uji multi-proses MySQL 8.0+ PDO / end-to-end database nyata.\n";

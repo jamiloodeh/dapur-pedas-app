@@ -141,6 +141,26 @@ final class AdminController
         $this->guard(fn (): array => $this->admin->closeTableSession($id));
     }
 
+    public function reopenTableSession(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $input = $this->readInputAndVerifyCsrf();
+        $rawSessionId = $input['session_id'] ?? null;
+        $sessionId = null;
+
+        if ($rawSessionId !== null && $rawSessionId !== '') {
+            if (is_int($rawSessionId)) {
+                $sessionId = $rawSessionId;
+            } elseif (is_string($rawSessionId) && ctype_digit(trim($rawSessionId))) {
+                $sessionId = (int) trim($rawSessionId);
+            } else {
+                $sessionId = 0;
+            }
+        }
+
+        $this->guard(fn (): array => $this->admin->reopenTableSession($id, $sessionId));
+    }
+
     public function listStaff(): never
     {
         $this->auth->requireRole([User::ROLE_ADMIN]);

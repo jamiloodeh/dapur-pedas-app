@@ -176,10 +176,9 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
                 throw new RuntimeException('Gagal mengunci status pembayaran pesanan.');
             }
 
-            // Tutup sesi meja aktif secara atomik bila semua pesanan pada session_id ini sudah Lunas dan Selesai.
-            if ($actualSessionId > 0) {
-                $this->tables->closeSessionIfComplete($actualSessionId, $confirmedAtSql);
-            }
+            // Sesi meja tidak ditutup otomatis saat pembayaran dikonfirmasi.
+            // Penutupan sesi dilakukan manual oleh Admin/Kasir ketika pelanggan benar-benar meninggalkan meja.
+            unset($actualSessionId);
 
             $readStmt = $pdo->prepare(
                 'SELECT ' . self::SELECT_FIELDS . ' FROM ' . self::TABLE . ' WHERE id = :id LIMIT 1'

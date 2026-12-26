@@ -10,6 +10,7 @@ use App\Repositories\Contracts\CatalogRepositoryInterface;
 use App\Repositories\Contracts\SettingsRepositoryInterface;
 use App\Repositories\Contracts\StaffRepositoryInterface;
 use App\Repositories\Contracts\TableRepositoryInterface;
+use App\Repositories\Contracts\TableSessionRepositoryInterface;
 
 final class AdminService
 {
@@ -221,7 +222,17 @@ final class AdminService
     /** @return array<int, array<string, mixed>> */
     public function listTablesWithQrUrl(): array
     {
-        return array_map(fn(array $table): array => $this->attachQrData($table), $this->tables->listTables(false));
+        $tables = $this->tables->listTables(false);
+        $summaries = [];
+        if ($this->tables instanceof TableSessionRepositoryInterface && $tables !== []) {
+            $ids = array_map(static fn (array $t): int => (int) ($t['id'] ?? 0), $tables);
+            $summaries = $this->tables->getSessionSummariesByTableIds($ids);
+        }
+
+        return array_map(function (array $table) use ($summaries): array {
+            $tid = (int) ($table['id'] ?? 0);
+            return $this->attachQrData($table, $summaries[$tid] ?? null);
+        }, $tables);
     }
 
     /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
@@ -287,6 +298,18 @@ final class AdminService
     /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
     public function closeTableSession(int $id): array
     {
+        if ($this->tables instanceof TableSessionRepositoryInterface) {
+            $result = $this->tables->closeTableSessionAtomic($id);
+            if (!$result['ok']) {
+                return ['ok' => false, 'status' => $result['status'], 'error' => $result['error'] ?? 'Gagal menutup sesi meja.'];
+            }
+            return [
+                'ok' => true,
+                'status' => 200,
+                'data' => $this->attachQrData($result['data'] ?? [], $result['session'] ?? null),
+            ];
+        }
+
         $existing = $this->tables->findById($id);
         if ($existing === null) {
             return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
@@ -302,6 +325,33 @@ final class AdminService
         ]);
 
         return ['ok' => true, 'status' => 200, 'data' => $this->attachQrData($updated)];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function reopenTableSession(int $id, ?int $sessionId = null): array
+    {
+        if ($sessionId !== null && $sessionId <= 0) {
+            return ['ok' => false, 'status' => 422, 'error' => 'ID sesi meja tidak valid.'];
+        }
+
+        if (!$this->tables instanceof TableSessionRepositoryInterface) {
+            return ['ok' => false, 'status' => 501, 'error' => 'Fitur buka kembali sesi belum tersedia pada penyimpanan ini.'];
+        }
+
+        $result = $this->tables->reopenTableSessionAtomic($id, $sessionId);
+        if (!$result['ok']) {
+            return [
+                'ok' => false,
+                'status' => $result['status'],
+                'error' => $result['error'] ?? 'Gagal membuka kembali sesi meja.',
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => $this->attachQrData($result['data'] ?? [], $result['session'] ?? null),
+        ];
     }
 
     // ---- Staf ----
@@ -472,12 +522,34 @@ final class AdminService
     }
 
     /** @param array<string, mixed> $table
+     *  @param array<string, mixed>|null $sessionSummary
      *  @return array<string, mixed>
      */
-    private function attachQrData(array $table): array
+    private function attachQrData(array $table, ?array $sessionSummary = null): array
     {
         $token = (string) ($table['qr_token'] ?? '');
         $table['qr_url'] = $token !== '' ? $this->appUrl . '/pelanggan?qr=' . rawurlencode($token) : '';
+
+        if ($sessionSummary === null && $this->tables instanceof TableSessionRepositoryInterface && isset($table['id'])) {
+            $tid = (int) $table['id'];
+            if ($tid > 0) {
+                $map = $this->tables->getSessionSummariesByTableIds([$tid]);
+                $sessionSummary = $map[$tid] ?? null;
+            }
+        }
+
+        $sessionStatus = is_array($sessionSummary) ? (string) ($sessionSummary['status'] ?? '') : null;
+        $hasActiveSession = $sessionStatus === 'Aktif' || (string) ($table['status'] ?? '') === 'Aktif';
+        $canReopenSession = !$hasActiveSession
+            && $sessionStatus === 'Selesai'
+            && (bool) ($table['is_active'] ?? false)
+            && (string) ($table['status'] ?? '') !== 'Nonaktif';
+
+        $table['current_session'] = $sessionSummary;
+        $table['session_status'] = $sessionStatus !== '' ? $sessionStatus : null;
+        $table['has_active_session'] = $hasActiveSession;
+        $table['can_reopen_session'] = $canReopenSession;
+
         return $table;
     }
 }

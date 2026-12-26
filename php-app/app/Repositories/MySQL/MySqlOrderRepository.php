@@ -32,10 +32,14 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
             return null;
         }
 
-        $stmt = $this->db->pdo()->prepare(
-            'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
-            . 'WHERE table_id = :table_id AND status = :status ORDER BY id DESC LIMIT 1'
-        );
+        $pdo = $this->db->pdo();
+        $sql = 'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
+            . 'WHERE table_id = :table_id AND status = :status ORDER BY id DESC LIMIT 1';
+        if ($pdo->inTransaction()) {
+            $sql .= ' FOR UPDATE';
+        }
+
+        $stmt = $pdo->prepare($sql);
         $stmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
         $stmt->bindValue(':status', 'Aktif', PDO::PARAM_STR);
         $stmt->execute();

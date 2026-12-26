@@ -2354,6 +2354,30 @@ body.admin-app {
   cursor: default;
 }
 
+.rk-ts:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.rk-ts-reopen {
+  background-color: #f59e0b;
+  color: #171923;
+}
+
+.rk-ts-reopen:disabled {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #7d8194;
+  cursor: default;
+}
+
+.rk-session-meta {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #9ba0b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* List View Mode (Admin.dc.html .view-list) */
 .rg.is-list {
   display: flex;

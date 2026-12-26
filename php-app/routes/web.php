@@ -181,6 +181,9 @@ return static function (string $method, string $path, array $appConfig): never {
     if ($method === 'POST' && preg_match('#^/api/admin/tables/(\d+)/close-session$#', $normalizedPath, $m)) {
         $adminController->closeTableSession((int) $m[1]);
     }
+    if ($method === 'POST' && preg_match('#^/api/admin/tables/(\d+)/reopen-session$#', $normalizedPath, $m)) {
+        $adminController->reopenTableSession((int) $m[1]);
+    }
 
     // ---- Admin: Staf ----
     if ($method === 'GET' && $normalizedPath === '/api/admin/staff') {

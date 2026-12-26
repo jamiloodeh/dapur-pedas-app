@@ -1117,12 +1117,13 @@
   }
 
   // In-page Confirm Modal
-  function openConfirmDialog(title, description, okLabel, onConfirm) {
+  function openConfirmDialog(title, description, okLabel, onConfirm, okVariant) {
     state.confirmAction = onConfirm;
     state.confirmBusy = false;
     confirmTitleEl.textContent = title || 'Konfirmasi';
     confirmDescEl.textContent = description || '';
     confirmOkBtn.textContent = okLabel || 'Ya, Lanjutkan';
+    confirmOkBtn.className = 'btn ' + (okVariant || 'btn-danger');
     confirmOkBtn.disabled = false;
     confirmCancelBtn.disabled = false;
     setInlineAlert(confirmAlertEl, '');
@@ -2395,12 +2396,35 @@
     }
   }
 
+  function formatTableSessionSummary(tbl, session) {
+    if (!session || !Number(session.id)) {
+      return 'Belum ada sesi';
+    }
+    var statusLabel = session.status === 'Aktif' ? 'Aktif' : 'Ditutup';
+    var orderCount = Number(session.order_count || 0);
+    var paidCount = Number(session.paid_order_count || 0);
+    var unpaidCount = Number(session.unpaid_order_count || 0);
+    var parts = ['Sesi #' + Number(session.id), statusLabel];
+    if (orderCount > 0) {
+      if (unpaidCount > 0) {
+        parts.push(orderCount + ' pesanan (' + paidCount + ' lunas)');
+      } else {
+        parts.push(orderCount + ' pesanan (lunas)');
+      }
+    } else {
+      parts.push('0 pesanan');
+    }
+    return parts.join(' · ');
+  }
+
   function renderTables() {
     var isList = setGridModeClass(tablesGridEl, 'tables');
     var q = state.tableSearch.trim().toLowerCase();
     var filtered = state.tables.filter(function (t) {
       if (!q) return true;
-      return (String(t.table_code || '') + ' ' + String(t.label || '') + ' ' + String(t.status || '')).toLowerCase().indexOf(q) !== -1;
+      var session = t.current_session || null;
+      var sessionToken = session ? ('sesi ' + session.id + ' ' + (session.status === 'Aktif' ? 'aktif' : 'ditutup')) : '';
+      return (String(t.table_code || '') + ' ' + String(t.label || '') + ' ' + String(t.status || '') + ' ' + sessionToken).toLowerCase().indexOf(q) !== -1;
     });
 
     printAllQrBtn.disabled = state.tables.length === 0;
@@ -2410,15 +2434,35 @@
       enterClass: 'is-entering',
       keyFn: function (tbl) { return String(tbl.id); },
       sigFn: function (tbl) {
-        return JSON.stringify([isList ? 'list' : 'card', tbl.table_code || '-', tbl.label || '', tbl.status || '-', Boolean(tbl.is_active), tbl.qr_url || '']);
+        var s = tbl.current_session || null;
+        return JSON.stringify([
+          isList ? 'list' : 'card',
+          tbl.table_code || '-',
+          tbl.label || '',
+          tbl.status || '-',
+          Boolean(tbl.is_active),
+          tbl.qr_url || '',
+          s ? Number(s.id || 0) : 0,
+          s ? String(s.status || '') : '',
+          s ? Number(s.order_count || 0) : 0,
+          s ? Number(s.paid_order_count || 0) : 0,
+          s ? Number(s.unpaid_order_count || 0) : 0,
+          Boolean(tbl.has_active_session),
+          Boolean(tbl.can_reopen_session),
+        ]);
       },
       buildFn: function (tbl) {
         var code = String(tbl.table_code || '-');
         var tblLabel = tbl.label ? String(tbl.label) : 'Tanpa label';
-        var isSessionActive = tbl.status === 'Aktif';
+        var session = tbl.current_session && Number(tbl.current_session.id) > 0 ? tbl.current_session : null;
+        var hasActiveSession = Boolean(tbl.has_active_session || tbl.status === 'Aktif' || (session && session.status === 'Aktif'));
+        var hasClosedSession = !hasActiveSession && Boolean(session && session.status === 'Selesai');
         var isActiveFlag = Boolean(tbl.is_active);
-        var statusPillCls = tbl.status === 'Tersedia' ? 'pill pill-ok' : (isSessionActive ? 'pill pill-info' : 'pill pill-off');
-        var badgeCls = tbl.status === 'Tersedia' ? 'rk-badge-ok' : (isSessionActive ? 'rk-badge-warn' : 'rk-badge-off');
+        var canReopen = hasClosedSession && isActiveFlag && tbl.status !== 'Nonaktif';
+        var sessionSummaryText = formatTableSessionSummary(tbl, session);
+
+        var statusPillCls = tbl.status === 'Tersedia' ? 'pill pill-ok' : (hasActiveSession ? 'pill pill-info' : 'pill pill-off');
+        var badgeCls = tbl.status === 'Tersedia' ? 'rk-badge-ok' : (hasActiveSession ? 'rk-badge-warn' : 'rk-badge-off');
 
         var openPrint = function () {
           openQrPrintDrawer([tbl], 'Cetak QR Meja ' + (tbl.table_code || ''));
@@ -2444,11 +2488,40 @@
             'Tutup Sesi',
             async function () {
               var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/close-session', {});
-              if (!res.ok) return res;
+              if (!res.ok) {
+                if (res.status === 404 || res.status === 409) {
+                  await fetchTables(true, true);
+                }
+                return res;
+              }
               showToast('Sesi meja ' + (tbl.table_code || '') + ' berhasil ditutup.');
               await fetchTables(true, true);
               return res;
             }
+          );
+        };
+        var openReopenSession = function () {
+          if (!session || !Number(session.id)) return;
+          openConfirmDialog(
+            'Buka Kembali Sesi?',
+            'Sesi meja ini sudah ditutup. Apakah Anda yakin ingin membukanya kembali? Pesanan dan riwayat pembayaran sebelumnya tetap tersimpan.',
+            'Ya, Buka Kembali',
+            async function () {
+              var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/reopen-session', {
+                session_id: Number(session.id),
+              });
+              if (!res.ok) {
+                showError(res.error || 'Gagal membuka kembali sesi meja.');
+                if (res.status === 404 || res.status === 409) {
+                  await fetchTables(true, true);
+                }
+                return res;
+              }
+              showToast('Sesi #' + Number(session.id) + ' meja ' + (tbl.table_code || '') + ' berhasil dibuka kembali.');
+              await fetchTables(true, true);
+              return res;
+            },
+            'btn-warn'
           );
         };
 
@@ -2460,7 +2533,7 @@
 
           var info = createEl('div', 'admin-list-info');
           info.appendChild(createEl('h3', 'admin-list-title ocr', code));
-          info.appendChild(createEl('span', 'admin-list-sub', tblLabel + ' · ' + (tbl.qr_url || '-')));
+          info.appendChild(createEl('span', 'admin-list-sub', tblLabel + ' · ' + sessionSummaryText));
           row.appendChild(info);
 
           var meta = createEl('div', 'admin-list-meta');
@@ -2489,13 +2562,21 @@
           lRegen.addEventListener('click', openRegen);
           lActions.appendChild(lRegen);
 
-          if (isSessionActive) {
+          if (hasActiveSession) {
             var lClose = createEl('button', 'btn btn-danger btn-sm');
             lClose.type = 'button';
             lClose.appendChild(createIcon(ICONS.door, 'icon-sm'));
             lClose.appendChild(createEl('span', '', 'Tutup Sesi'));
             lClose.addEventListener('click', openCloseSession);
             lActions.appendChild(lClose);
+          } else if (hasClosedSession) {
+            var lReopen = createEl('button', 'btn btn-warn btn-sm');
+            lReopen.type = 'button';
+            lReopen.disabled = !canReopen;
+            lReopen.appendChild(createIcon(ICONS.refresh, 'icon-sm'));
+            lReopen.appendChild(createEl('span', '', 'Buka Kembali Sesi'));
+            lReopen.addEventListener('click', openReopenSession);
+            lActions.appendChild(lReopen);
           }
 
           row.appendChild(lActions);
@@ -2516,6 +2597,7 @@
         hd.appendChild(createEl('h3', 'ocr', code));
         bd.appendChild(hd);
         bd.appendChild(createEl('div', 'rk-ds', tblLabel));
+        bd.appendChild(createEl('div', 'rk-session-meta', sessionSummaryText));
         bd.appendChild(createEl('hr', 'rk-hr'));
 
         var acRow = createEl('div', 'rk-ac-row');
@@ -2526,13 +2608,29 @@
         acRow.appendChild(acBtns);
         bd.appendChild(acRow);
 
-        var closeBtn = createEl('button', 'rk-ts');
-        closeBtn.type = 'button';
-        closeBtn.disabled = !isSessionActive;
-        closeBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
-        closeBtn.appendChild(createEl('span', '', 'Tutup sesi'));
-        closeBtn.addEventListener('click', openCloseSession);
-        bd.appendChild(closeBtn);
+        if (hasActiveSession) {
+          var closeBtn = createEl('button', 'rk-ts');
+          closeBtn.type = 'button';
+          closeBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
+          closeBtn.appendChild(createEl('span', '', 'Tutup sesi'));
+          closeBtn.addEventListener('click', openCloseSession);
+          bd.appendChild(closeBtn);
+        } else if (hasClosedSession) {
+          var reopenBtn = createEl('button', 'rk-ts rk-ts-reopen');
+          reopenBtn.type = 'button';
+          reopenBtn.disabled = !canReopen;
+          reopenBtn.appendChild(createRkIcon('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5'));
+          reopenBtn.appendChild(createEl('span', '', 'Buka kembali sesi'));
+          reopenBtn.addEventListener('click', openReopenSession);
+          bd.appendChild(reopenBtn);
+        } else {
+          var emptySessionBtn = createEl('button', 'rk-ts');
+          emptySessionBtn.type = 'button';
+          emptySessionBtn.disabled = true;
+          emptySessionBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
+          emptySessionBtn.appendChild(createEl('span', '', 'Tutup sesi'));
+          bd.appendChild(emptySessionBtn);
+        }
 
         card.appendChild(bd);
         wrap.appendChild(card);

@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace App\Repositories\MySQL;
 
 use App\Repositories\Contracts\TableRepositoryInterface;
+use App\Repositories\Contracts\TableSessionRepositoryInterface;
 use PDO;
 use PDOException;
 use RuntimeException;
 
-final class MySqlTableRepository implements TableRepositoryInterface
+final class MySqlTableRepository implements TableRepositoryInterface, TableSessionRepositoryInterface
 {
     private const TABLE = 'dining_tables';
     private const SELECT_FIELDS = 'id, table_code, label, qr_token, status, is_active, created_at, updated_at';
@@ -299,6 +300,387 @@ final class MySqlTableRepository implements TableRepositoryInterface
 
             return true;
         });
+    }
+
+    public function getSessionSummariesByTableIds(array $tableIds): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(
+            array_map('intval', $tableIds),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($cleanIds === []) {
+            return [];
+        }
+
+        $pdo = $this->db->pdo();
+        $placeholders = implode(', ', array_fill(0, count($cleanIds), '?'));
+        $sessionSql = 'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
+            . 'WHERE table_id IN (' . $placeholders . ') '
+            . 'AND (status = ? OR id IN ('
+            . 'SELECT MAX(id) FROM table_sessions WHERE table_id IN (' . $placeholders . ') GROUP BY table_id'
+            . ')) '
+            . 'ORDER BY CASE WHEN status = ? THEN 0 ELSE 1 END ASC, id DESC';
+
+        $stmt = $pdo->prepare($sessionSql);
+        $pos = 1;
+        foreach ($cleanIds as $tableId) {
+            $stmt->bindValue($pos++, $tableId, PDO::PARAM_INT);
+        }
+        $stmt->bindValue($pos++, 'Aktif', PDO::PARAM_STR);
+        foreach ($cleanIds as $tableId) {
+            $stmt->bindValue($pos++, $tableId, PDO::PARAM_INT);
+        }
+        $stmt->bindValue($pos, 'Aktif', PDO::PARAM_STR);
+        $stmt->execute();
+
+        /** @var array<int, array<string, mixed>> $picked */
+        $picked = [];
+        /** @var array<int, int> $sessionIds */
+        $sessionIds = [];
+
+        foreach ($stmt->fetchAll() as $row) {
+            $tableId = (int) ($row['table_id'] ?? 0);
+            if ($tableId <= 0 || isset($picked[$tableId])) {
+                continue;
+            }
+            $sessionId = (int) ($row['id'] ?? 0);
+            $picked[$tableId] = [
+                'id' => $sessionId,
+                'table_id' => $tableId,
+                'status' => (string) ($row['status'] ?? 'Selesai'),
+                'opened_at' => Database::toIsoUtc(isset($row['opened_at']) ? (string) $row['opened_at'] : null),
+                'closed_at' => isset($row['closed_at']) && $row['closed_at'] !== null
+                    ? Database::toIsoUtc((string) $row['closed_at'])
+                    : null,
+                'order_count' => 0,
+                'paid_order_count' => 0,
+                'unpaid_order_count' => 0,
+                'cancelled_order_count' => 0,
+            ];
+            if ($sessionId > 0) {
+                $sessionIds[] = $sessionId;
+            }
+        }
+
+        if ($sessionIds === []) {
+            return $picked;
+        }
+
+        $counts = $this->fetchOrderCountsBySessionIds($pdo, $sessionIds);
+        foreach ($picked as $tableId => $summary) {
+            $sid = (int) $summary['id'];
+            if (isset($counts[$sid])) {
+                $picked[$tableId]['order_count'] = $counts[$sid]['order_count'];
+                $picked[$tableId]['paid_order_count'] = $counts[$sid]['paid_order_count'];
+                $picked[$tableId]['unpaid_order_count'] = $counts[$sid]['unpaid_order_count'];
+                $picked[$tableId]['cancelled_order_count'] = $counts[$sid]['cancelled_order_count'];
+            }
+        }
+
+        return $picked;
+    }
+
+    public function closeTableSessionAtomic(int $tableId): array
+    {
+        if ($tableId <= 0) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+
+        $now = Database::nowUtcSql();
+
+        return $this->db->transaction(function (PDO $pdo) use ($tableId, $now): array {
+            // Urutan lock konsisten: table_sessions -> dining_tables -> orders.
+            $sessionsStmt = $pdo->prepare(
+                'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
+                . 'WHERE table_id = :table_id ORDER BY id DESC FOR UPDATE'
+            );
+            $sessionsStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $sessionsStmt->execute();
+            $sessionRows = $sessionsStmt->fetchAll();
+
+            $tableStmt = $pdo->prepare(
+                'SELECT ' . self::SELECT_FIELDS . ' FROM ' . self::TABLE . ' WHERE id = :id LIMIT 1 FOR UPDATE'
+            );
+            $tableStmt->bindValue(':id', $tableId, PDO::PARAM_INT);
+            $tableStmt->execute();
+            $tableRow = $tableStmt->fetch();
+
+            if (!is_array($tableRow)) {
+                return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+            }
+
+            $activeSessionId = null;
+            foreach ($sessionRows as $sessionRow) {
+                if ((string) ($sessionRow['status'] ?? '') === 'Aktif') {
+                    $activeSessionId = (int) ($sessionRow['id'] ?? 0);
+                    break;
+                }
+            }
+
+            if ($activeSessionId === null || $activeSessionId <= 0) {
+                return ['ok' => false, 'status' => 409, 'error' => 'Tidak ada sesi aktif yang dapat ditutup pada meja ini.'];
+            }
+
+            $unpaidStmt = $pdo->prepare(
+                'SELECT 1 FROM orders WHERE table_id = :table_id AND payment_status = :unpaid AND status <> :cancelled LIMIT 1 FOR UPDATE'
+            );
+            $unpaidStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $unpaidStmt->bindValue(':unpaid', 'Belum', PDO::PARAM_STR);
+            $unpaidStmt->bindValue(':cancelled', 'Dibatalkan', PDO::PARAM_STR);
+            $unpaidStmt->execute();
+
+            if ($unpaidStmt->fetchColumn() !== false) {
+                return ['ok' => false, 'status' => 409, 'error' => 'Masih ada tagihan belum dibayar pada meja ini.'];
+            }
+
+            $closeStmt = $pdo->prepare(
+                'UPDATE table_sessions SET status = :done, closed_at = :closed_at '
+                . 'WHERE table_id = :table_id AND status = :active'
+            );
+            $closeStmt->bindValue(':done', 'Selesai', PDO::PARAM_STR);
+            $closeStmt->bindValue(':closed_at', $now, PDO::PARAM_STR);
+            $closeStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $closeStmt->bindValue(':active', 'Aktif', PDO::PARAM_STR);
+            $closeStmt->execute();
+
+            $isActive = (bool) ($tableRow['is_active'] ?? false);
+            $nextTableStatus = $isActive ? 'Tersedia' : 'Nonaktif';
+            $updateTableStmt = $pdo->prepare(
+                'UPDATE ' . self::TABLE . ' SET status = :status, updated_at = :updated_at WHERE id = :id'
+            );
+            $updateTableStmt->bindValue(':status', $nextTableStatus, PDO::PARAM_STR);
+            $updateTableStmt->bindValue(':updated_at', $now, PDO::PARAM_STR);
+            $updateTableStmt->bindValue(':id', $tableId, PDO::PARAM_INT);
+            $updateTableStmt->execute();
+
+            $tableRow['status'] = $nextTableStatus;
+            $closedSummary = $this->buildSingleSessionSummary($pdo, $activeSessionId);
+
+            return [
+                'ok' => true,
+                'status' => 200,
+                'data' => $this->normalize($tableRow),
+                'session' => $closedSummary,
+            ];
+        });
+    }
+
+    public function reopenTableSessionAtomic(int $tableId, ?int $sessionId = null): array
+    {
+        if ($tableId <= 0) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+        }
+
+        $now = Database::nowUtcSql();
+
+        return $this->db->transaction(function (PDO $pdo) use ($tableId, $sessionId, $now): array {
+            // Urutan lock konsisten: table_sessions -> dining_tables -> orders.
+            $sessionsStmt = $pdo->prepare(
+                'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
+                . 'WHERE table_id = :table_id ORDER BY id DESC FOR UPDATE'
+            );
+            $sessionsStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $sessionsStmt->execute();
+            $sessionRows = $sessionsStmt->fetchAll();
+
+            $tableStmt = $pdo->prepare(
+                'SELECT ' . self::SELECT_FIELDS . ' FROM ' . self::TABLE . ' WHERE id = :id LIMIT 1 FOR UPDATE'
+            );
+            $tableStmt->bindValue(':id', $tableId, PDO::PARAM_INT);
+            $tableStmt->execute();
+            $tableRow = $tableStmt->fetch();
+
+            if (!is_array($tableRow)) {
+                return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
+            }
+
+            if (!(bool) ($tableRow['is_active'] ?? false) || (string) ($tableRow['status'] ?? '') === 'Nonaktif') {
+                return [
+                    'ok' => false,
+                    'status' => 409,
+                    'error' => 'Meja sedang nonaktif. Aktifkan meja terlebih dahulu sebelum membuka kembali sesi.',
+                ];
+            }
+
+            // Cek sesi target bila session_id dikirim eksplisit.
+            $targetRow = null;
+            if ($sessionId !== null) {
+                foreach ($sessionRows as $row) {
+                    if ((int) ($row['id'] ?? 0) === $sessionId) {
+                        $targetRow = $row;
+                        break;
+                    }
+                }
+                if ($targetRow === null) {
+                    return ['ok' => false, 'status' => 404, 'error' => 'Sesi meja tidak ditemukan.'];
+                }
+                if ((string) ($targetRow['status'] ?? '') === 'Aktif') {
+                    return ['ok' => false, 'status' => 409, 'error' => 'Sesi meja ini sudah dalam keadaan aktif.'];
+                }
+            }
+
+            // Tolak bila sudah ada sesi aktif lain pada meja yang sama.
+            foreach ($sessionRows as $row) {
+                if ((string) ($row['status'] ?? '') === 'Aktif') {
+                    return [
+                        'ok' => false,
+                        'status' => 409,
+                        'error' => 'Meja ini sudah memiliki sesi aktif. Tutup sesi aktif terlebih dahulu sebelum membuka sesi lain.',
+                    ];
+                }
+            }
+
+            // Tanpa session_id eksplisit: ambil sesi tertutup ('Selesai') terbaru pada meja ini.
+            if ($targetRow === null) {
+                foreach ($sessionRows as $row) {
+                    if ((string) ($row['status'] ?? '') === 'Selesai') {
+                        $targetRow = $row;
+                        break;
+                    }
+                }
+            }
+
+            if ($targetRow === null) {
+                return [
+                    'ok' => false,
+                    'status' => 404,
+                    'error' => 'Tidak ada sesi tertutup yang dapat dibuka kembali pada meja ini.',
+                ];
+            }
+
+            $targetSessionId = (int) ($targetRow['id'] ?? 0);
+            $reopenStmt = $pdo->prepare(
+                'UPDATE table_sessions SET status = :active, closed_at = NULL '
+                . 'WHERE id = :id AND table_id = :table_id AND status = :done'
+            );
+            $reopenStmt->bindValue(':active', 'Aktif', PDO::PARAM_STR);
+            $reopenStmt->bindValue(':id', $targetSessionId, PDO::PARAM_INT);
+            $reopenStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $reopenStmt->bindValue(':done', 'Selesai', PDO::PARAM_STR);
+            $reopenStmt->execute();
+
+            if ($reopenStmt->rowCount() !== 1) {
+                return [
+                    'ok' => false,
+                    'status' => 409,
+                    'error' => 'Sesi meja sudah berubah oleh pengguna lain. Muat ulang daftar meja.',
+                ];
+            }
+
+            $updateTableStmt = $pdo->prepare(
+                'UPDATE ' . self::TABLE . ' SET status = :status, updated_at = :updated_at '
+                . 'WHERE id = :id AND is_active = 1'
+            );
+            $updateTableStmt->bindValue(':status', 'Aktif', PDO::PARAM_STR);
+            $updateTableStmt->bindValue(':updated_at', $now, PDO::PARAM_STR);
+            $updateTableStmt->bindValue(':id', $tableId, PDO::PARAM_INT);
+            $updateTableStmt->execute();
+
+            $tableRow['status'] = 'Aktif';
+            $reopenedSummary = $this->buildSingleSessionSummary($pdo, $targetSessionId);
+
+            return [
+                'ok' => true,
+                'status' => 200,
+                'data' => $this->normalize($tableRow),
+                'session' => $reopenedSummary,
+            ];
+        });
+    }
+
+    /**
+     * @param array<int, int> $sessionIds
+     * @return array<int, array{order_count: int, paid_order_count: int, unpaid_order_count: int, cancelled_order_count: int}>
+     */
+    private function fetchOrderCountsBySessionIds(PDO $pdo, array $sessionIds): array
+    {
+        $cleanIds = array_values(array_unique(array_filter(
+            array_map('intval', $sessionIds),
+            static fn (int $id): bool => $id > 0,
+        )));
+
+        if ($cleanIds === []) {
+            return [];
+        }
+
+        $placeholders = implode(', ', array_fill(0, count($cleanIds), '?'));
+        $stmt = $pdo->prepare(
+            'SELECT session_id, '
+            . 'SUM(CASE WHEN status <> ? THEN 1 ELSE 0 END) AS order_count, '
+            . 'SUM(CASE WHEN status <> ? AND payment_status = ? THEN 1 ELSE 0 END) AS paid_order_count, '
+            . 'SUM(CASE WHEN status <> ? AND payment_status = ? THEN 1 ELSE 0 END) AS unpaid_order_count, '
+            . 'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS cancelled_order_count '
+            . 'FROM orders WHERE session_id IN (' . $placeholders . ') GROUP BY session_id'
+        );
+
+        $pos = 1;
+        $stmt->bindValue($pos++, 'Dibatalkan', PDO::PARAM_STR);
+        $stmt->bindValue($pos++, 'Dibatalkan', PDO::PARAM_STR);
+        $stmt->bindValue($pos++, 'Lunas', PDO::PARAM_STR);
+        $stmt->bindValue($pos++, 'Dibatalkan', PDO::PARAM_STR);
+        $stmt->bindValue($pos++, 'Belum', PDO::PARAM_STR);
+        $stmt->bindValue($pos++, 'Dibatalkan', PDO::PARAM_STR);
+        foreach ($cleanIds as $sid) {
+            $stmt->bindValue($pos++, $sid, PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        $out = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $sid = (int) ($row['session_id'] ?? 0);
+            if ($sid <= 0) {
+                continue;
+            }
+            $out[$sid] = [
+                'order_count' => (int) ($row['order_count'] ?? 0),
+                'paid_order_count' => (int) ($row['paid_order_count'] ?? 0),
+                'unpaid_order_count' => (int) ($row['unpaid_order_count'] ?? 0),
+                'cancelled_order_count' => (int) ($row['cancelled_order_count'] ?? 0),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function buildSingleSessionSummary(PDO $pdo, int $sessionId): ?array
+    {
+        if ($sessionId <= 0) {
+            return null;
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions WHERE id = :id LIMIT 1'
+        );
+        $stmt->bindValue(':id', $sessionId, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch();
+        if (!is_array($row)) {
+            return null;
+        }
+
+        $counts = $this->fetchOrderCountsBySessionIds($pdo, [$sessionId]);
+        $c = $counts[$sessionId] ?? [
+            'order_count' => 0,
+            'paid_order_count' => 0,
+            'unpaid_order_count' => 0,
+            'cancelled_order_count' => 0,
+        ];
+
+        return [
+            'id' => (int) ($row['id'] ?? 0),
+            'table_id' => (int) ($row['table_id'] ?? 0),
+            'status' => (string) ($row['status'] ?? 'Selesai'),
+            'opened_at' => Database::toIsoUtc(isset($row['opened_at']) ? (string) $row['opened_at'] : null),
+            'closed_at' => isset($row['closed_at']) && $row['closed_at'] !== null
+                ? Database::toIsoUtc((string) $row['closed_at'])
+                : null,
+            'order_count' => $c['order_count'],
+            'paid_order_count' => $c['paid_order_count'],
+            'unpaid_order_count' => $c['unpaid_order_count'],
+            'cancelled_order_count' => $c['cancelled_order_count'],
+        ];
     }
 
     /** @param array<string, mixed> $row

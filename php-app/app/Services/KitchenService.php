@@ -187,12 +187,8 @@ final class KitchenService
             ];
         }
 
-        if ($cleanTarget === 'Selesai') {
-            $sessionId = (int) ($updated['session_id'] ?? 0);
-            if ($sessionId > 0) {
-                $this->tables->closeSessionIfComplete($sessionId);
-            }
-        }
+        // Sesi meja tidak ditutup otomatis saat pesanan Selesai.
+        // Penutupan sesi dilakukan manual oleh Admin ketika pelanggan benar-benar meninggalkan meja.
 
         $tableMap = $this->buildTableMap();
         $tableId = (int) ($updated['table_id'] ?? 0);
@@ -317,10 +313,7 @@ final class KitchenService
                 return null;
             }
 
-            $sessionId = (int) ($updated['session_id'] ?? 0);
-            if ($sessionId > 0) {
-                $this->tables->closeSessionIfComplete($sessionId);
-            }
+            // Sesi meja tidak ditutup otomatis saat pesanan dibatalkan agar pelanggan tetap dapat memesan ulang.
 
             $tableId = (int) ($updated['table_id'] ?? 0);
             $tableCode = (string) ($tableMap[$tableId]['table_code'] ?? '-');
