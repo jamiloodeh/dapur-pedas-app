@@ -69,11 +69,6 @@
   var navNotifBadge = document.getElementById('nav-notif-badge');
   var headerNotifBadge = document.getElementById('header-notif-badge');
 
-  var globalAlertEl = document.getElementById('global-alert');
-  var globalAlertTextEl = document.getElementById('global-alert-text');
-  var globalAlertCloseBtn = document.getElementById('global-alert-close');
-  var toastEl = document.getElementById('status-toast');
-
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-tab]'));
   var panelBills = document.getElementById('panel-bills');
   var panelTransactions = document.getElementById('panel-transactions');
@@ -327,15 +322,12 @@
   }
 
   function showError(message) {
-    if (!globalAlertEl || !globalAlertTextEl) return;
-    globalAlertTextEl.textContent = String(message || 'Terjadi kesalahan. Silakan coba lagi.');
-    globalAlertEl.hidden = false;
+    var text = String(message || 'Terjadi kesalahan. Silakan coba lagi.');
+    if (window.DapurToast) window.DapurToast.error(text);
   }
 
   function hideError() {
-    if (!globalAlertEl || !globalAlertTextEl) return;
-    globalAlertEl.hidden = true;
-    globalAlertTextEl.textContent = '';
+    if (window.DapurToast) window.DapurToast.dismissByType('error');
   }
 
   function showPayError(message) {
@@ -350,14 +342,10 @@
     payAlertTextEl.textContent = '';
   }
 
-  function showToast(message) {
-    if (!toastEl) return;
-    toastEl.textContent = String(message || '');
-    toastEl.hidden = false;
-    if (state.toastTimer) clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(function () {
-      toastEl.hidden = true;
-    }, 3400);
+  function showToast(message, type) {
+    var text = String(message || '');
+    if (!text) return;
+    if (window.DapurToast) window.DapurToast.show(text, { type: type || 'success' });
   }
 
   function handleApiFailure(res, fallbackMsg) {
@@ -1596,7 +1584,6 @@
   if (openNavBtn) openNavBtn.addEventListener('click', openNavDrawer);
   if (closeNavBtn) closeNavBtn.addEventListener('click', closeNavDrawer);
   if (navScrimEl) navScrimEl.addEventListener('click', closeNavDrawer);
-  if (globalAlertCloseBtn) globalAlertCloseBtn.addEventListener('click', hideError);
 
   tabButtons.forEach(function (btn) {
     btn.addEventListener('click', function () {

@@ -123,11 +123,6 @@
   var headerNotifBadge = document.getElementById('header-notif-badge');
   var viewToggleBtns = Array.prototype.slice.call(document.querySelectorAll('[data-view-scope]'));
 
-  var globalAlertEl = document.getElementById('global-alert');
-  var globalAlertTextEl = document.getElementById('global-alert-text');
-  var globalAlertCloseBtn = document.getElementById('global-alert-close');
-  var toastEl = document.getElementById('status-toast');
-
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-tab]'));
   var panels = {
     dashboard: document.getElementById('panel-dashboard'),
@@ -732,13 +727,12 @@
   }
 
   function showError(msg) {
-    globalAlertTextEl.textContent = String(msg || 'Terjadi kesalahan. Silakan coba lagi.');
-    globalAlertEl.hidden = false;
+    var text = String(msg || 'Terjadi kesalahan. Silakan coba lagi.');
+    if (window.DapurToast) window.DapurToast.error(text);
   }
 
   function hideError() {
-    globalAlertEl.hidden = true;
-    globalAlertTextEl.textContent = '';
+    if (window.DapurToast) window.DapurToast.dismissByType('error');
   }
 
   function setInlineAlert(el, msg) {
@@ -752,13 +746,10 @@
     }
   }
 
-  function showToast(msg) {
-    toastEl.textContent = String(msg || '');
-    toastEl.hidden = false;
-    if (state.toastTimer) clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(function () {
-      toastEl.hidden = true;
-    }, 3400);
+  function showToast(msg, type) {
+    var text = String(msg || '');
+    if (!text) return;
+    if (window.DapurToast) window.DapurToast.show(text, { type: type || 'success' });
   }
 
   function handleApiFailure(res, fallback) {
@@ -1043,7 +1034,6 @@
     state.activeTab = tab;
     closeNavDrawer();
     closeNotifPopover();
-    hideError();
 
     tabButtons.forEach(function (btn) {
       var active = btn.getAttribute('data-tab') === tab;
@@ -3099,7 +3089,6 @@
   openNavBtn.addEventListener('click', openNavDrawer);
   closeNavBtn.addEventListener('click', closeNavDrawer);
   navScrimEl.addEventListener('click', closeNavDrawer);
-  globalAlertCloseBtn.addEventListener('click', hideError);
 
   if (collapseNavBtn) {
     collapseNavBtn.addEventListener('click', function () {

@@ -20,6 +20,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&amp;display=swap">
 <link rel="stylesheet" href="/assets/css/pelanggan.css">
 <link rel="stylesheet" href="/assets/css/pull-to-refresh.css">
+<link rel="stylesheet" href="/assets/css/toast.css">
 </head>
 <body data-qr-token="<?= $safeQr ?>">
 <div id="app" class="app">
@@ -59,7 +60,6 @@ $safeQr = Security::e($initialQrToken ?? '');
 </header>
 
 <main style="max-width: 1040px; margin: 0 auto; padding: 16px 16px 120px; display: flex; flex-direction: column; gap: 16px">
-  <div id="statusMsg" role="status" style="font-weight:600"></div>
   <div id="viewRoot" style="display: flex; flex-direction: column; gap: 16px"></div>
   <button id="cartBar" class="b p cartbar" type="button" style="display:none">
     <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 21a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M18 21a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"></path></svg>
@@ -72,6 +72,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 
 <script src="/assets/js/api-client.js"></script>
 <script src="/assets/js/pull-to-refresh.js"></script>
+<script src="/assets/js/toast.js"></script>
 <script>
 (function () {
   'use strict';
@@ -194,7 +195,6 @@ $safeQr = Security::e($initialQrToken ?? '');
   var appEl = document.getElementById('app');
   var rootEl = document.getElementById('viewRoot');
   var navEl = document.getElementById('bottomNav');
-  var msgEl = document.getElementById('statusMsg');
   var bellBtn = document.getElementById('bellBtn');
   var notifPanel = document.getElementById('notifPanel');
   var notifList = document.getElementById('notifList');
@@ -326,6 +326,12 @@ $safeQr = Security::e($initialQrToken ?? '');
     return wrap;
   }
 
+  function notifyToast(msg, type) {
+    var text = String(msg || '').trim();
+    if (!text) return;
+    if (window.DapurToast) window.DapurToast.show(text, { type: type || 'info' });
+  }
+
   function renderHeaderAndNotifs() {
     appEl.className = state.dark ? 'app dark' : 'app';
     themeLabelEl.textContent = state.dark ? 'Mode terang' : 'Mode gelap';
@@ -333,8 +339,6 @@ $safeQr = Security::e($initialQrToken ?? '');
     tableStatusEl.textContent = state.table
       ? (state.table.status || 'Tersedia')
       : (state.loading ? 'Memuat…' : 'Belum terhubung');
-
-    msgEl.textContent = state.msg || '';
 
     var unread = state.notifications.filter(function (n) { return !state.readIds[n.id]; }).length;
     var badgeText = unread > 9 ? '9+' : String(unread);
@@ -631,13 +635,13 @@ $safeQr = Security::e($initialQrToken ?? '');
             };
             if (state.editIndex === null) {
               state.cart.push(line);
-              state.msg = menu.name + ' masuk keranjang.';
               state.page = 'menu';
+              notifyToast(menu.name + ' masuk keranjang.', 'success');
             } else {
               state.cart[state.editIndex] = line;
-              state.msg = menu.name + ' diperbarui.';
               state.page = 'cart';
               state.editIndex = null;
+              notifyToast(menu.name + ' diperbarui.', 'success');
             }
             render();
           },
@@ -883,17 +887,17 @@ $safeQr = Security::e($initialQrToken ?? '');
       var res = await api.post('/api/public/orders', payload);
       state.sending = false;
       if (!res.ok) {
-        state.msg = res.error || 'Pesanan gagal dikirim.';
+        notifyToast(res.error || 'Pesanan gagal dikirim.', 'error');
         render();
         return;
       }
       state.cart = [];
       state.page = 'status';
-      state.msg = 'Pesanan berhasil dikirim ke dapur.';
+      notifyToast('Pesanan berhasil dikirim ke dapur.', 'success');
       await loadStatusAndNotifs(false);
     } catch (_) {
       state.sending = false;
-      state.msg = 'Terjadi gangguan jaringan saat mengirim pesanan.';
+      notifyToast('Terjadi gangguan jaringan saat mengirim pesanan.', 'error');
       render();
     }
   }
@@ -926,17 +930,17 @@ $safeQr = Security::e($initialQrToken ?? '');
       }
       if (isManual) {
         if (!statusRes.ok) {
-          state.msg = statusRes.error || 'Gagal memuat ulang status pesanan. Data sebelumnya tetap ditampilkan.';
+          notifyToast(statusRes.error || 'Gagal memuat ulang status pesanan. Data sebelumnya tetap ditampilkan.', 'error');
         } else if (!notifRes.ok) {
-          state.msg = notifRes.error || 'Status diperbarui, namun notifikasi gagal dimuat ulang.';
+          notifyToast(notifRes.error || 'Status diperbarui, namun notifikasi gagal dimuat ulang.', 'warning');
         } else {
-          state.msg = 'Status pesanan diperbarui.';
+          notifyToast('Status pesanan diperbarui.', 'success');
         }
       }
     } catch (_) {
       okAll = false;
       if (isManual) {
-        state.msg = 'Gagal memuat ulang status pesanan karena gangguan jaringan. Data sebelumnya tetap ditampilkan.';
+        notifyToast('Gagal memuat ulang status pesanan karena gangguan jaringan. Data sebelumnya tetap ditampilkan.', 'error');
       }
     } finally {
       state.refreshingStatus = false;

@@ -1,0 +1,225 @@
+/* Shared Floating Toast Notification — Dapur Pedas */
+
+.dp-toast-container {
+  position: fixed;
+  top: calc(var(--dp-toast-top, 68px) + env(safe-area-inset-top, 0px));
+  right: max(16px, env(safe-area-inset-right, 0px));
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  width: min(380px, calc(100vw - 32px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-height: calc(100vh - var(--dp-toast-top, 68px) - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  overflow: visible;
+}
+
+.dp-toast {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 12px 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--dp-toast-border, #d0d5dd);
+  border-left: 4px solid var(--dp-toast-accent, #1570ef);
+  background: var(--dp-toast-bg, #ffffff);
+  color: var(--dp-toast-fg, #171923);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.08);
+  opacity: 0;
+  transform: translate3d(18px, 0, 0) scale(0.98);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease-out;
+  will-change: transform, opacity;
+}
+
+.dp-toast.is-open {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+}
+
+.dp-toast.is-leaving {
+  opacity: 0;
+  transform: translate3d(14px, -4px, 0) scale(0.97);
+  transition: transform 160ms ease-in, opacity 150ms ease-in;
+}
+
+.dp-toast-icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  flex-shrink: 0;
+  stroke: var(--dp-toast-accent, #1570ef);
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dp-toast-body {
+  min-width: 0;
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.dp-toast-close {
+  width: 26px;
+  height: 26px;
+  margin: -3px -3px -3px 0;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+
+.dp-toast-close:hover {
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.dp-toast-close:focus-visible {
+  outline: 2px solid var(--dp-toast-accent, #1570ef);
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.dp-toast-close svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Variants — Light Theme */
+.dp-toast-success {
+  --dp-toast-bg: #f0fdf4;
+  --dp-toast-fg: #14532d;
+  --dp-toast-border: #86efac;
+  --dp-toast-accent: #16a34a;
+}
+
+.dp-toast-error {
+  --dp-toast-bg: #fef2f2;
+  --dp-toast-fg: #7f1d1d;
+  --dp-toast-border: #fca5a5;
+  --dp-toast-accent: #dc2626;
+}
+
+.dp-toast-info {
+  --dp-toast-bg: #eff6ff;
+  --dp-toast-fg: #1e3a8a;
+  --dp-toast-border: #93c5fd;
+  --dp-toast-accent: #2563eb;
+}
+
+.dp-toast-warning {
+  --dp-toast-bg: #fffbeb;
+  --dp-toast-fg: #78350f;
+  --dp-toast-border: #fcd34d;
+  --dp-toast-accent: #d97706;
+}
+
+/* Variants — Dark Theme */
+body[data-theme="dark"] .dp-toast,
+.app.dark .dp-toast {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+body[data-theme="dark"] .dp-toast-close:hover,
+.app.dark .dp-toast-close:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+body[data-theme="dark"] .dp-toast-success,
+.app.dark .dp-toast-success {
+  --dp-toast-bg: #132a1d;
+  --dp-toast-fg: #bbf7d0;
+  --dp-toast-border: #1f5c3a;
+  --dp-toast-accent: #22c55e;
+}
+
+body[data-theme="dark"] .dp-toast-error,
+.app.dark .dp-toast-error {
+  --dp-toast-bg: #2e1518;
+  --dp-toast-fg: #fecaca;
+  --dp-toast-border: #6e262e;
+  --dp-toast-accent: #ef4444;
+}
+
+body[data-theme="dark"] .dp-toast-info,
+.app.dark .dp-toast-info {
+  --dp-toast-bg: #13223b;
+  --dp-toast-fg: #bfdbfe;
+  --dp-toast-border: #254b85;
+  --dp-toast-accent: #3b82f6;
+}
+
+body[data-theme="dark"] .dp-toast-warning,
+.app.dark .dp-toast-warning {
+  --dp-toast-bg: #2d2312;
+  --dp-toast-fg: #fde68a;
+  --dp-toast-border: #6f5219;
+  --dp-toast-accent: #f59e0b;
+}
+
+@media (max-width: 639px) {
+  .dp-toast-container {
+    top: calc(var(--dp-toast-top, 64px) + env(safe-area-inset-top, 0px));
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    width: auto;
+    align-items: stretch;
+  }
+
+  .dp-toast {
+    padding: 11px 10px 11px 12px;
+    font-size: 13px;
+    transform: translate3d(0, -10px, 0) scale(0.98);
+  }
+
+  .dp-toast.is-leaving {
+    transform: translate3d(0, -8px, 0) scale(0.97);
+  }
+
+  .dp-toast-close {
+    width: 32px;
+    height: 32px;
+    margin: -5px -4px -5px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-toast,
+  .dp-toast.is-leaving,
+  .dp-toast-close {
+    transition: none;
+  }
+
+  .dp-toast {
+    transform: none;
+  }
+}
+
+@media print {
+  .dp-toast-container {
+    display: none !important;
+  }
+}

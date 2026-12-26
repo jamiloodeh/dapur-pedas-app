@@ -30,6 +30,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
     href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Roboto+Mono:wght@600&display=swap">
   <link rel="stylesheet" href="/assets/css/kasir.css">
   <link rel="stylesheet" href="/assets/css/pull-to-refresh.css">
+  <link rel="stylesheet" href="/assets/css/toast.css">
 </head>
 
 <body class="cashier-app" data-theme="dark">
@@ -171,22 +172,6 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
     </div>
 
     <main class="main-content">
-      <div id="global-alert" class="alert alert-error" role="alert" aria-live="polite" hidden>
-        <svg class="icon alert-icon" aria-hidden="true" viewBox="0 0 24 24">
-          <circle cx="12" cy="12" r="10"></circle>
-          <line x1="12" y1="8" x2="12" y2="12"></line>
-          <line x1="12" y1="16" x2="12.01" y2="16"></line>
-        </svg>
-        <span id="global-alert-text"></span>
-        <button type="button" id="global-alert-close" class="btn-alert-close" aria-label="Tutup pesan">
-          <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M18 6 6 18M6 6l12 12"></path>
-          </svg>
-        </button>
-      </div>
-
-      <div id="status-toast" class="toast" role="status" aria-live="polite" hidden></div>
-
       <!-- TAB 1: TAGIHAN -->
       <section id="panel-bills" class="tab-panel" role="tabpanel" aria-labelledby="tab-bills">
         <div class="stats-grid" aria-label="Ringkasan kasir">
@@ -433,6 +418,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
 
   <script src="/assets/js/api-client.js" defer></script>
   <script src="/assets/js/pull-to-refresh.js" defer></script>
+  <script src="/assets/js/toast.js" defer></script>
   <script src="/assets/js/kasir.js" defer></script>
 </body>
 
