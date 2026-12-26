@@ -1,0 +1,133 @@
+/* Shared Mobile Pull-to-Refresh Indicator — Dapur Pedas */
+
+@media (max-width: 1023px), (pointer: coarse) {
+  html,
+  body {
+    overscroll-behavior-y: contain;
+  }
+}
+
+.dp-ptr-indicator {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line, #dde2e8);
+  background: var(--card, var(--surface, #ffffff));
+  color: var(--ink, #171923);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate3d(-50%, -64px, 0);
+  will-change: transform, opacity;
+  transition: transform 180ms ease-out, opacity 160ms ease-out, visibility 180ms linear;
+}
+
+body[data-theme="dark"] .dp-ptr-indicator,
+.app.dark .dp-ptr-indicator {
+  background: var(--card, #222535);
+  color: var(--ink, #f4f5f8);
+  border-color: var(--line, #383c50);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.dp-ptr-indicator.is-dragging {
+  transition: none;
+  visibility: visible;
+}
+
+.dp-ptr-indicator.is-visible {
+  visibility: visible;
+}
+
+.dp-ptr-indicator.is-loading {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(-50%, var(--dp-ptr-rest-y, 68px), 0);
+}
+
+.dp-ptr-indicator.is-error {
+  opacity: 1;
+  visibility: visible;
+  transform: translate3d(-50%, var(--dp-ptr-rest-y, 68px), 0);
+  color: #b42318;
+  border-color: rgba(180, 35, 24, 0.35);
+}
+
+body[data-theme="dark"] .dp-ptr-indicator.is-error,
+.app.dark .dp-ptr-indicator.is-error {
+  color: #fda29b;
+  border-color: rgba(253, 162, 155, 0.4);
+}
+
+.dp-ptr-icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 140ms ease-out;
+}
+
+.dp-ptr-indicator.is-dragging .dp-ptr-icon {
+  transition: none;
+}
+
+.dp-ptr-indicator.is-ready .dp-ptr-icon {
+  transform: rotate(180deg);
+}
+
+.dp-ptr-indicator.is-ready {
+  color: var(--primary, var(--pink, #c4007a));
+}
+
+.dp-ptr-indicator.is-loading .dp-ptr-icon {
+  color: var(--primary, var(--pink, #c4007a));
+  animation: dpPtrSpin 0.75s linear infinite;
+}
+
+.dp-ptr-indicator.is-error .dp-ptr-icon {
+  animation: none;
+  transform: none;
+}
+
+.dp-ptr-label {
+  display: inline-block;
+}
+
+@keyframes dpPtrSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .dp-ptr-indicator {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-ptr-indicator,
+  .dp-ptr-icon {
+    transition: none;
+  }
+
+  .dp-ptr-indicator.is-loading .dp-ptr-icon {
+    animation: none;
+  }
+}

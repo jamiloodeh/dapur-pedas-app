@@ -19,6 +19,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 <meta name="csrf-token" content="<?= $safeCsrf ?>">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&amp;display=swap">
 <link rel="stylesheet" href="/assets/css/pelanggan.css">
+<link rel="stylesheet" href="/assets/css/pull-to-refresh.css">
 </head>
 <body data-qr-token="<?= $safeQr ?>">
 <div id="app" class="app">
@@ -70,6 +71,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 </div>
 
 <script src="/assets/js/api-client.js"></script>
+<script src="/assets/js/pull-to-refresh.js"></script>
 <script>
 (function () {
   'use strict';
@@ -754,13 +756,6 @@ $safeQr = Security::e($initialQrToken ?? '');
   function renderStatusPage() {
     rootEl.appendChild(el('div', { class: 'row sp' }, [
       el('h1', { style: 'margin: 0; font-size: 24px', text: 'Status pesanan' }),
-      state.table ? el('button', {
-        class: 'b',
-        type: 'button',
-        disabled: state.refreshingStatus,
-        'aria-busy': state.refreshingStatus ? 'true' : 'false',
-        onClick: function () { loadStatusAndNotifs(true); },
-      }, [svgEl(IC.Refresh), state.refreshingStatus ? 'Memuat…' : 'Muat ulang']) : null,
     ]));
 
     if (!state.table) {
@@ -837,7 +832,25 @@ $safeQr = Security::e($initialQrToken ?? '');
     });
   }
 
+  function syncCustomerHash() {
+    if (state.page !== 'menu' && state.page !== 'cart' && state.page !== 'status') return;
+    var nextHash = '#' + state.page;
+    if (window.location.hash === nextHash) return;
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash);
+    } catch (_e) {
+      // Abaikan jika browser membatasi history API.
+    }
+  }
+
+  function readCustomerHash() {
+    var raw = String(window.location.hash || '').replace(/^#/, '');
+    if (raw === 'menu' || raw === 'cart' || raw === 'status') return raw;
+    return 'menu';
+  }
+
   function render() {
+    syncCustomerHash();
     renderHeaderAndNotifs();
     rootEl.textContent = '';
     if (state.page === 'menu') renderMenuPage();
@@ -886,8 +899,9 @@ $safeQr = Security::e($initialQrToken ?? '');
   }
 
   async function loadStatusAndNotifs(isManual) {
-    if (!state.qrToken || state.refreshingStatus) return;
+    if (!state.qrToken || state.refreshingStatus) return true;
     state.refreshingStatus = true;
+    var okAll = true;
     if (isManual) {
       state.msg = '';
       render();
@@ -902,9 +916,13 @@ $safeQr = Security::e($initialQrToken ?? '');
       var notifRes = results[1];
       if (statusRes.ok && Array.isArray(statusRes.data)) {
         state.orders = statusRes.data;
+      } else {
+        okAll = false;
       }
       if (notifRes.ok && Array.isArray(notifRes.data)) {
         state.notifications = notifRes.data;
+      } else {
+        okAll = false;
       }
       if (isManual) {
         if (!statusRes.ok) {
@@ -916,6 +934,7 @@ $safeQr = Security::e($initialQrToken ?? '');
         }
       }
     } catch (_) {
+      okAll = false;
       if (isManual) {
         state.msg = 'Gagal memuat ulang status pesanan karena gangguan jaringan. Data sebelumnya tetap ditampilkan.';
       }
@@ -923,6 +942,55 @@ $safeQr = Security::e($initialQrToken ?? '');
       state.refreshingStatus = false;
       render();
     }
+    return okAll;
+  }
+
+  var refreshingCatalog = false;
+  async function refreshCustomerData() {
+    if (state.loading || state.sending || state.refreshingStatus || refreshingCatalog) return true;
+    if (state.page === 'status') {
+      if (!state.table) return true;
+      return loadStatusAndNotifs(false);
+    }
+
+    refreshingCatalog = true;
+    var okAll = true;
+    try {
+      var jobs = [api.get('/api/public/menu')];
+      if (state.qrToken) {
+        jobs.push(api.get('/api/public/table?qr_token=' + encodeURIComponent(state.qrToken)));
+      }
+      var res = await Promise.all(jobs);
+      var menuRes = res[0];
+      if (menuRes && menuRes.ok && menuRes.data) {
+        state.categories = Array.isArray(menuRes.data.categories) ? menuRes.data.categories : [];
+        state.menus = Array.isArray(menuRes.data.menus) ? menuRes.data.menus : [];
+        state.spiceLevels = Array.isArray(menuRes.data.spice_levels) ? menuRes.data.spice_levels : [];
+        state.addons = Array.isArray(menuRes.data.addons) ? menuRes.data.addons : [];
+        state.catalogError = '';
+      } else {
+        okAll = false;
+      }
+      if (res[1]) {
+        if (res[1].ok && res[1].data) {
+          state.table = res[1].data;
+          state.tableError = '';
+        } else {
+          okAll = false;
+        }
+      }
+      if (state.table) {
+        var stOk = await loadStatusAndNotifs(false);
+        if (!stOk) okAll = false;
+      } else {
+        render();
+      }
+    } catch (_) {
+      okAll = false;
+    } finally {
+      refreshingCatalog = false;
+    }
+    return okAll;
   }
 
   async function bootstrap() {
@@ -1006,6 +1074,29 @@ $safeQr = Security::e($initialQrToken ?? '');
     render();
   });
 
+  window.addEventListener('hashchange', function () {
+    var nextPage = readCustomerHash();
+    if (nextPage !== state.page) {
+      state.page = nextPage;
+      state.msg = '';
+      render();
+      if (nextPage === 'status' && state.table) loadStatusAndNotifs(false);
+    }
+  });
+
+  if (window.DapurPullToRefresh && typeof window.DapurPullToRefresh.init === 'function') {
+    window.DapurPullToRefresh.init({
+      onRefresh: refreshCustomerData,
+      isBusy: function () {
+        return Boolean(state.loading || state.sending || state.refreshingStatus || refreshingCatalog);
+      },
+      canStart: function () {
+        return !state.npOpen && state.page !== 'detail';
+      },
+    });
+  }
+
+  state.page = readCustomerHash();
   bootstrap();
 })();
 </script>

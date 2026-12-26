@@ -29,6 +29,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@600&display=swap">
     <link rel="stylesheet" href="/assets/css/admin.css">
+    <link rel="stylesheet" href="/assets/css/pull-to-refresh.css">
 </head>
 
 <body class="admin-app" data-theme="light" data-restaurant="<?= $safeRestaurant ?>">
@@ -202,16 +203,6 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
             </div>
 
             <div class="topbar-actions">
-                <button type="button" id="refresh-btn" class="header-icon-btn" aria-label="Muat ulang data sekarang"
-                    title="Muat ulang data">
-                    <svg class="icon header-icon icon-refresh" aria-hidden="true" viewBox="0 0 24 24">
-                        <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
-                        <path d="M21 3v5h-5"></path>
-                        <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
-                        <path d="M8 16H3v5"></path>
-                    </svg>
-                </button>
-
                 <button type="button" id="bell-btn" class="header-icon-btn" aria-label="Buka notifikasi"
                     title="Notifikasi" aria-expanded="false" aria-controls="notif-popover">
                     <svg class="icon header-icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
@@ -867,6 +858,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
 
     <script src="/assets/js/qrcode.js" defer></script>
     <script src="/assets/js/api-client.js" defer></script>
+    <script src="/assets/js/pull-to-refresh.js" defer></script>
     <script src="/assets/js/admin.js" defer></script>
 </body>
 

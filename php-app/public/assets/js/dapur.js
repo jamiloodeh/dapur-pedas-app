@@ -66,7 +66,6 @@
   var collapseNavLabelEl = document.getElementById('collapse-nav-label');
   var pageTitleEl = document.getElementById('page-title');
   var lastUpdatedEl = document.getElementById('last-updated');
-  var refreshBtn = document.getElementById('refresh-btn');
   var bellBtn = document.getElementById('bell-btn');
   var notifPopoverEl = document.getElementById('notif-popover');
   var npListEl = document.getElementById('np-list');
@@ -168,14 +167,6 @@
 
   function setTopbarIndicator(delta) {
     state.bgFetchCount = Math.max(0, state.bgFetchCount + delta);
-    if (!refreshBtn) return;
-    if (state.bgFetchCount > 0 || state.isRefreshing) {
-      refreshBtn.classList.add('is-loading');
-      refreshBtn.setAttribute('aria-busy', 'true');
-    } else {
-      refreshBtn.classList.remove('is-loading');
-      refreshBtn.removeAttribute('aria-busy');
-    }
   }
 
   function attachEnterCleanup(node, enterClass) {
@@ -350,7 +341,7 @@
   function updateSyncTimestamp() {
     state.lastUpdatedText = 'Diperbarui ' + nowClock();
     if (lastUpdatedEl) {
-      lastUpdatedEl.textContent = state.lastUpdatedText + ' · Muat ulang manual';
+      lastUpdatedEl.textContent = state.lastUpdatedText;
     }
   }
 
@@ -451,9 +442,25 @@
     }
   }
 
+  function readTabFromHash() {
+    var raw = String(window.location.hash || '').replace(/^#/, '');
+    return TAB_TITLES[raw] ? raw : 'queue';
+  }
+
+  function syncTabHash(tab) {
+    var nextHash = '#' + tab;
+    if (window.location.hash === nextHash) return;
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash);
+    } catch (_e) {
+      // Abaikan jika browser membatasi history API.
+    }
+  }
+
   // Tabs
-  function switchTab(tab) {
+  function switchTab(tab, opts) {
     if (!TAB_TITLES[tab]) return;
+    var options = opts || {};
     state.activeTab = tab;
     closeNavDrawer();
     closeNotifPopover();
@@ -468,13 +475,16 @@
     panelHistory.hidden = tab !== 'history';
     panelNotifs.hidden = tab !== 'notifications';
     if (pageTitleEl) pageTitleEl.textContent = TAB_TITLES[tab];
+    if (!options.skipHash) syncTabHash(tab);
 
-    if (tab === 'queue') {
-      fetchQueue(true, false);
-    } else if (tab === 'history') {
-      fetchHistory(true, false);
-    } else if (tab === 'notifications') {
-      fetchNotifications(true, false);
+    if (!options.skipFetch) {
+      if (tab === 'queue') {
+        fetchQueue(true, false);
+      } else if (tab === 'history') {
+        fetchHistory(true, false);
+      } else if (tab === 'notifications') {
+        fetchNotifications(true, false);
+      }
     }
   }
 
@@ -648,15 +658,11 @@
   }
 
   async function refreshActiveData(silent, force) {
-    if (state.isRefreshing || state.redirecting) return;
+    if (state.isRefreshing || state.redirecting) return true;
     state.isRefreshing = true;
     var doForce = force !== false;
-    var showSpinner = !silent && Boolean(refreshBtn);
-    if (showSpinner) {
-      refreshBtn.classList.add('is-loading');
-      refreshBtn.setAttribute('aria-busy', 'true');
-      refreshBtn.disabled = true;
-    }
+    var activeKey = state.activeTab || 'queue';
+    var beforeTs = Number(state.lastFetchedAt[activeKey] || 0);
 
     try {
       var tasks = [fetchNotifications(silent, doForce)];
@@ -670,15 +676,12 @@
         tasks.push(fetchQueue(true, doForce));
       }
       await Promise.all(tasks);
+      var afterTs = Number(state.lastFetchedAt[activeKey] || 0);
+      return afterTs > beforeTs;
+    } catch (_err) {
+      return false;
     } finally {
       state.isRefreshing = false;
-      if (showSpinner) {
-        refreshBtn.disabled = false;
-        if (state.bgFetchCount === 0) {
-          refreshBtn.classList.remove('is-loading');
-          refreshBtn.removeAttribute('aria-busy');
-        }
-      }
     }
   }
 
@@ -1520,11 +1523,12 @@
     });
   }
 
-  if (refreshBtn) {
-    refreshBtn.addEventListener('click', function () {
-      refreshActiveData(false, true);
-    });
-  }
+  window.addEventListener('hashchange', function () {
+    var nextTab = readTabFromHash();
+    if (nextTab !== state.activeTab) {
+      switchTab(nextTab, { skipHash: true });
+    }
+  });
 
   if (collapseNavBtn) {
     collapseNavBtn.addEventListener('click', function () {
@@ -1609,8 +1613,20 @@
     }
   });
 
+  if (window.DapurPullToRefresh && typeof window.DapurPullToRefresh.init === 'function') {
+    window.DapurPullToRefresh.init({
+      onRefresh: function () {
+        return refreshActiveData(true, true);
+      },
+      isBusy: function () {
+        return Boolean(state.isRefreshing || state.redirecting);
+      },
+    });
+  }
+
   // Init
   initTheme();
   initSidebarCollapse();
+  switchTab(readTabFromHash(), { skipFetch: true, skipHash: true });
   refreshActiveData(false, true);
 })();

@@ -111,7 +111,6 @@
   var sidebarUserNameEl = document.getElementById('sidebar-user-name');
   var pageTitleEl = document.getElementById('page-title');
   var lastUpdatedEl = document.getElementById('last-updated');
-  var refreshBtn = document.getElementById('refresh-btn');
   var bellBtn = document.getElementById('bell-btn');
   var notifPopoverEl = document.getElementById('notif-popover');
   var npListEl = document.getElementById('np-list');
@@ -583,16 +582,10 @@
     return (Date.now() - ts) < (ttlMs || TAB_FRESH_MS);
   }
 
+  var activeRefreshCount = 0;
+
   function setTopbarIndicator(delta) {
     state.bgFetchCount = Math.max(0, state.bgFetchCount + delta);
-    if (!refreshBtn) return;
-    if (state.bgFetchCount > 0) {
-      refreshBtn.classList.add('is-loading');
-      refreshBtn.setAttribute('aria-busy', 'true');
-    } else if (activeRefreshCount === 0) {
-      refreshBtn.classList.remove('is-loading');
-      refreshBtn.removeAttribute('aria-busy');
-    }
   }
 
   function attachEnterCleanup(node, enterClass) {
@@ -1023,8 +1016,30 @@
     drawerScrimEl.hidden = formDrawerEl.hidden && qrPrintDrawerEl.hidden;
   }
 
-  function switchTab(tab) {
+  function readTabFromHash() {
+    var raw = String(window.location.hash || '').replace(/^#/, '');
+    return TAB_TITLES[raw] ? raw : 'dashboard';
+  }
+
+  function syncTabHash(tab) {
+    var nextHash = '#' + tab;
+    if (window.location.hash === nextHash) return;
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + nextHash);
+    } catch (_e) {
+      // Abaikan jika browser membatasi history API.
+    }
+  }
+
+  function activeFetchCacheKey() {
+    var tab = state.activeTab;
+    if (tab === 'menus' || tab === 'categories' || tab === 'spice' || tab === 'addons') return 'catalog';
+    return tab;
+  }
+
+  function switchTab(tab, opts) {
     if (!TAB_TITLES[tab]) return;
+    var options = opts || {};
     state.activeTab = tab;
     closeNavDrawer();
     closeNotifPopover();
@@ -1041,7 +1056,8 @@
     });
 
     pageTitleEl.textContent = TAB_TITLES[tab];
-    loadActiveTabData(true, false);
+    if (!options.skipHash) syncTabHash(tab);
+    if (!options.skipFetch) loadActiveTabData(true, false);
   }
 
   function loadActiveTabData(silent, force) {
@@ -3103,27 +3119,24 @@
     });
   });
 
-  var activeRefreshCount = 0;
-  refreshBtn.addEventListener('click', function () {
-    if (activeRefreshCount > 0) return;
+  async function refreshActiveWorkspace() {
+    if (activeRefreshCount > 0) return true;
     activeRefreshCount += 1;
-    refreshBtn.classList.add('is-loading');
-    refreshBtn.setAttribute('aria-busy', 'true');
-    refreshBtn.disabled = true;
-    Promise.allSettled([
-      Promise.resolve(loadActiveTabData(true, true)),
-      Promise.resolve(fetchNotifications(true, true)),
-    ]).finally(function () {
+    var cacheKey = activeFetchCacheKey();
+    var beforeTs = Number(state.lastFetchedAt[cacheKey] || 0);
+    try {
+      await Promise.allSettled([
+        Promise.resolve(loadActiveTabData(true, true)),
+        Promise.resolve(fetchNotifications(true, true)),
+      ]);
+      var afterTs = Number(state.lastFetchedAt[cacheKey] || 0);
+      return afterTs > beforeTs;
+    } catch (_err) {
+      return false;
+    } finally {
       activeRefreshCount = Math.max(0, activeRefreshCount - 1);
-      if (activeRefreshCount === 0) {
-        refreshBtn.disabled = false;
-        if (state.bgFetchCount === 0) {
-          refreshBtn.classList.remove('is-loading');
-          refreshBtn.removeAttribute('aria-busy');
-        }
-      }
-    });
-  });
+    }
+  }
 
   bellBtn.addEventListener('click', function (event) {
     event.stopPropagation();
@@ -3369,10 +3382,30 @@
     }
   });
 
+  window.addEventListener('hashchange', function () {
+    var nextTab = readTabFromHash();
+    if (nextTab !== state.activeTab) {
+      switchTab(nextTab, { skipHash: true });
+    }
+  });
+
+  if (window.DapurPullToRefresh && typeof window.DapurPullToRefresh.init === 'function') {
+    window.DapurPullToRefresh.init({
+      onRefresh: refreshActiveWorkspace,
+      isBusy: function () {
+        return activeRefreshCount > 0;
+      },
+    });
+  }
+
   // Init
   initTheme();
   initSidebarCollapse();
   initViewModes();
-  fetchDashboard(false, true);
-  fetchNotifications(true, true);
+  var initialTab = readTabFromHash();
+  switchTab(initialTab, { skipFetch: true, skipHash: true });
+  loadActiveTabData(false, true);
+  if (initialTab !== 'notifications') {
+    fetchNotifications(true, true);
+  }
 })();
