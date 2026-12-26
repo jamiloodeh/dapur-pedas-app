@@ -822,11 +822,14 @@ body.kitchen-app {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  animation: cardRise 200ms ease-out;
   transition:
     border-color var(--motion),
     box-shadow var(--motion),
     transform var(--motion);
+}
+
+.order-card.is-entering {
+  animation: cardRise 180ms ease-out;
 }
 
 .kitchen-app[data-theme="dark"] .order-card {
@@ -1287,8 +1290,11 @@ body.kitchen-app {
   border-left: 4px solid var(--line-strong);
   border-radius: var(--r-card);
   box-shadow: var(--shadow-card);
-  animation: cardRise 200ms ease-out;
   transition: border-color var(--motion), box-shadow var(--motion);
+}
+
+.notif-card.is-entering {
+  animation: cardRise 180ms ease-out;
 }
 
 .notif-card:hover {

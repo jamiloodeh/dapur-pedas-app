@@ -1950,13 +1950,19 @@ body.admin-app {
   font-family: "Inter", "Plus Jakarta Sans", sans-serif;
   background-color: #171923;
   box-shadow: 0 12px 24px rgba(0, 0, 0, 0.18);
-  animation: rkUp 200ms ease-out;
+}
+
+.rw.is-entering > .rk.menu,
+.rk.menu.is-entering,
+.admin-list-row.is-entering,
+.notif-card.is-entering {
+  animation: rkUp 180ms ease-out;
 }
 
 @keyframes rkUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
 }
 

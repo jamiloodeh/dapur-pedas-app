@@ -27,6 +27,10 @@
     hasLoadedBills: false,
     hasLoadedTrx: false,
     hasLoadedNotifs: false,
+    lastFetchedAt: {},
+    reqSeq: { bills: 0, transactions: 0, notifications: 0 },
+    inFlight: { bills: null, transactions: null, notifications: null },
+    bgFetchCount: 0,
     inFlightOrders: new Set(),
     inFlightNotifs: new Set(),
     markingAll: false,
@@ -158,6 +162,115 @@
     if (!node) return;
     while (node.firstChild) {
       node.removeChild(node.firstChild);
+    }
+  }
+
+  var TAB_FRESH_MS = 5000;
+  var reconcileInitialized = new WeakSet();
+
+  function isCacheFresh(key, ttlMs) {
+    var ts = Number(state.lastFetchedAt[key] || 0);
+    if (!ts) return false;
+    return (Date.now() - ts) < (ttlMs || TAB_FRESH_MS);
+  }
+
+  function setTopbarIndicator(delta) {
+    state.bgFetchCount = Math.max(0, state.bgFetchCount + delta);
+    if (!refreshBtn) return;
+    if (state.bgFetchCount > 0 || state.isRefreshing) {
+      refreshBtn.classList.add('is-loading');
+      refreshBtn.setAttribute('aria-busy', 'true');
+    } else {
+      refreshBtn.classList.remove('is-loading');
+      refreshBtn.removeAttribute('aria-busy');
+    }
+  }
+
+  function attachEnterCleanup(node, enterClass) {
+    if (!node || !enterClass || !node.classList) return;
+    node.classList.add(enterClass);
+    var cleanup = function () {
+      node.classList.remove(enterClass);
+    };
+    if (typeof node.addEventListener === 'function') {
+      node.addEventListener('animationend', cleanup, { once: true });
+    }
+  }
+
+  function reconcileKeyedList(container, items, opts) {
+    if (!container) return;
+    var list = Array.isArray(items) ? items : [];
+    var keyFn = opts.keyFn;
+    var sigFn = opts.sigFn;
+    var buildFn = opts.buildFn;
+    var enterClass = opts.skipEnter ? '' : (opts.enterClass || 'is-entering');
+    var isInitial = !reconcileInitialized.has(container);
+
+    var existingByKey = new Map();
+    var child = container.firstChild;
+    while (child) {
+      var nextSibling = child.nextSibling;
+      if (child.nodeType === 1 && child.getAttribute('data-key') !== null) {
+        var existingKey = child.getAttribute('data-key');
+        if (existingByKey.has(existingKey)) {
+          container.removeChild(child);
+        } else {
+          existingByKey.set(existingKey, child);
+        }
+      } else {
+        container.removeChild(child);
+      }
+      child = nextSibling;
+    }
+
+    var desiredNodes = [];
+    var seenKeys = new Set();
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var key = String(keyFn(item, i));
+      var sig = String(sigFn(item, i));
+      seenKeys.add(key);
+
+      var node = existingByKey.get(key);
+      if (node) {
+        if (node.getAttribute('data-sig') !== sig) {
+          var replaced = buildFn(item, i);
+          replaced.setAttribute('data-key', key);
+          replaced.setAttribute('data-sig', sig);
+          if (node.parentNode === container) {
+            container.replaceChild(replaced, node);
+          }
+          node = replaced;
+        }
+      } else {
+        node = buildFn(item, i);
+        node.setAttribute('data-key', key);
+        node.setAttribute('data-sig', sig);
+        if (!isInitial && enterClass) {
+          attachEnterCleanup(node, enterClass);
+        }
+      }
+      desiredNodes.push(node);
+    }
+
+    existingByKey.forEach(function (oldNode, oldKey) {
+      if (!seenKeys.has(oldKey) && oldNode.parentNode === container) {
+        container.removeChild(oldNode);
+      }
+    });
+
+    var cursor = container.firstChild;
+    for (var j = 0; j < desiredNodes.length; j++) {
+      var target = desiredNodes[j];
+      if (target === cursor) {
+        cursor = cursor.nextSibling;
+      } else {
+        container.insertBefore(target, cursor);
+      }
+    }
+
+    if (list.length > 0) {
+      reconcileInitialized.add(container);
     }
   }
 
@@ -370,7 +483,7 @@
     if (bellBtn) bellBtn.setAttribute('aria-expanded', state.notifPopoverOpen ? 'true' : 'false');
     if (state.notifPopoverOpen) {
       renderNotifPopover();
-      fetchNotifications(true);
+      fetchNotifications(true, false);
     }
   }
 
@@ -393,116 +506,177 @@
     if (pageTitleEl) pageTitleEl.textContent = TAB_TITLES[tab];
 
     if (tab === 'bills') {
-      fetchBills(false);
+      fetchBills(true, false);
     } else if (tab === 'transactions') {
-      fetchTransactions(false);
+      fetchTransactions(true, false);
     } else if (tab === 'notifications') {
-      fetchNotifications(false);
+      fetchNotifications(true, false);
     }
   }
 
   // API Fetching
-  async function fetchBills(silent) {
-    if (!window.RestoApi) return;
-    if (!silent && !state.hasLoadedBills) {
+  function fetchBills(silent, force) {
+    if (!window.RestoApi) return Promise.resolve();
+    if (!force && state.inFlight.bills) return state.inFlight.bills;
+    if (!force && state.hasLoadedBills && isCacheFresh('bills', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.bills += 1);
+    var showFullLoading = !state.hasLoadedBills;
+    if (showFullLoading && !silent) {
       billsLoadingEl.hidden = false;
       billsEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'bills') {
+      setTopbarIndicator(1);
     }
 
-    try {
-      var res = await window.RestoApi.get('/api/cashier/bills?payment_status=Belum&limit=100');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat daftar tagihan.')) {
-          billsLoadingEl.hidden = true;
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/cashier/bills?payment_status=Belum&limit=100');
+        if (seq !== state.reqSeq.bills) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat daftar tagihan.')) {
+            billsLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
-      }
 
-      var payload = res.data || {};
-      state.billsSummary = payload.summary || { belum_count: 0, lunas_count: 0 };
-      state.bills = Array.isArray(payload.bills) ? payload.bills : [];
-      state.hasLoadedBills = true;
-      billsLoadingEl.hidden = true;
-      hideError();
-      renderStats();
-      renderBills();
-      updateSyncTimestamp();
-    } catch (_err) {
-      billsLoadingEl.hidden = true;
-      if (!silent) {
-        showError('Tidak dapat terhubung ke server. Periksa koneksi jaringan lalu coba lagi.');
+        var payload = res.data || {};
+        state.billsSummary = payload.summary || { belum_count: 0, lunas_count: 0 };
+        state.bills = Array.isArray(payload.bills) ? payload.bills : [];
+        state.hasLoadedBills = true;
+        state.lastFetchedAt.bills = Date.now();
+        billsLoadingEl.hidden = true;
+        hideError();
+        renderStats();
+        renderBills();
+        updateSyncTimestamp();
+      } catch (_err) {
+        if (seq !== state.reqSeq.bills) return;
+        billsLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedBills) {
+          showError('Tidak dapat terhubung ke server. Periksa koneksi jaringan lalu coba lagi.');
+        }
+      } finally {
+        if (state.inFlight.bills === p) state.inFlight.bills = null;
+        if (!showFullLoading && silent && state.activeTab === 'bills') setTopbarIndicator(-1);
       }
-    }
+    })();
+
+    state.inFlight.bills = p;
+    return p;
   }
 
-  async function fetchTransactions(silent) {
-    if (!window.RestoApi) return;
-    if (!silent && !state.hasLoadedTrx) {
+  function fetchTransactions(silent, force) {
+    if (!window.RestoApi) return Promise.resolve();
+    if (!force && state.inFlight.transactions) return state.inFlight.transactions;
+    if (!force && state.hasLoadedTrx && isCacheFresh('transactions', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.transactions += 1);
+    var showFullLoading = !state.hasLoadedTrx;
+    if (showFullLoading && !silent) {
       trxLoadingEl.hidden = false;
       trxEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'transactions') {
+      setTopbarIndicator(1);
     }
 
-    try {
-      var res = await window.RestoApi.get('/api/cashier/transactions?limit=100');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat riwayat transaksi.')) {
-          trxLoadingEl.hidden = true;
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/cashier/transactions?limit=100');
+        if (seq !== state.reqSeq.transactions) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat riwayat transaksi.')) {
+            trxLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
-      }
 
-      state.transactions = Array.isArray(res.data) ? res.data : [];
-      state.hasLoadedTrx = true;
-      trxLoadingEl.hidden = true;
-      renderStats();
-      renderTransactions();
-      if (state.activeTab === 'transactions') {
-        updateSyncTimestamp();
+        state.transactions = Array.isArray(res.data) ? res.data : [];
+        state.hasLoadedTrx = true;
+        state.lastFetchedAt.transactions = Date.now();
+        trxLoadingEl.hidden = true;
+        renderStats();
+        renderTransactions();
+        if (state.activeTab === 'transactions') {
+          updateSyncTimestamp();
+        }
+      } catch (_err) {
+        if (seq !== state.reqSeq.transactions) return;
+        trxLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedTrx) {
+          showError('Tidak dapat memuat riwayat transaksi karena gangguan jaringan.');
+        }
+      } finally {
+        if (state.inFlight.transactions === p) state.inFlight.transactions = null;
+        if (!showFullLoading && silent && state.activeTab === 'transactions') setTopbarIndicator(-1);
       }
-    } catch (_err) {
-      trxLoadingEl.hidden = true;
-      if (!silent) {
-        showError('Tidak dapat memuat riwayat transaksi karena gangguan jaringan.');
-      }
-    }
+    })();
+
+    state.inFlight.transactions = p;
+    return p;
   }
 
-  async function fetchNotifications(silent) {
-    if (!window.RestoApi) return;
-    if (!silent && !state.hasLoadedNotifs) {
+  function fetchNotifications(silent, force) {
+    if (!window.RestoApi) return Promise.resolve();
+    if (!force && state.inFlight.notifications) return state.inFlight.notifications;
+    if (!force && state.hasLoadedNotifs && isCacheFresh('notifications', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.notifications += 1);
+    var showFullLoading = !state.hasLoadedNotifs;
+    if (showFullLoading && !silent) {
       notifLoadingEl.hidden = false;
       notifEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'notifications') {
+      setTopbarIndicator(1);
     }
 
-    try {
-      var res = await window.RestoApi.get('/api/cashier/notifications?limit=50');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat notifikasi kasir.')) {
-          notifLoadingEl.hidden = true;
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/cashier/notifications?limit=50');
+        if (seq !== state.reqSeq.notifications) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat notifikasi kasir.')) {
+            notifLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
-      }
 
-      state.notifications = Array.isArray(res.data) ? res.data : [];
-      state.hasLoadedNotifs = true;
-      notifLoadingEl.hidden = true;
-      renderNotifications();
-      renderNotifPopover();
-      renderNotifBadges();
-      if (state.activeTab === 'notifications') {
-        updateSyncTimestamp();
+        state.notifications = Array.isArray(res.data) ? res.data : [];
+        state.hasLoadedNotifs = true;
+        state.lastFetchedAt.notifications = Date.now();
+        notifLoadingEl.hidden = true;
+        renderNotifications();
+        renderNotifPopover();
+        renderNotifBadges();
+        if (state.activeTab === 'notifications') {
+          updateSyncTimestamp();
+        }
+      } catch (_err) {
+        if (seq !== state.reqSeq.notifications) return;
+        notifLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedNotifs) {
+          showError('Tidak dapat memuat notifikasi karena gangguan jaringan.');
+        }
+      } finally {
+        if (state.inFlight.notifications === p) state.inFlight.notifications = null;
+        if (!showFullLoading && silent && state.activeTab === 'notifications') setTopbarIndicator(-1);
       }
-    } catch (_err) {
-      notifLoadingEl.hidden = true;
-      if (!silent) {
-        showError('Tidak dapat memuat notifikasi karena gangguan jaringan.');
-      }
-    }
+    })();
+
+    state.inFlight.notifications = p;
+    return p;
   }
 
-  async function refreshActiveData(silent) {
+  async function refreshActiveData(silent, force) {
     if (state.isRefreshing || state.redirecting) return;
     state.isRefreshing = true;
+    var doForce = force !== false;
     var showSpinner = !silent && Boolean(refreshBtn);
     if (showSpinner) {
       refreshBtn.classList.add('is-loading');
@@ -512,16 +686,18 @@
 
     try {
       await Promise.all([
-        fetchBills(silent || state.activeTab !== 'bills'),
-        fetchTransactions(silent || state.activeTab !== 'transactions'),
-        fetchNotifications(silent || state.activeTab !== 'notifications'),
+        fetchBills(silent || state.activeTab !== 'bills', doForce),
+        fetchTransactions(silent || state.activeTab !== 'transactions', doForce),
+        fetchNotifications(silent || state.activeTab !== 'notifications', doForce),
       ]);
     } finally {
       state.isRefreshing = false;
       if (showSpinner) {
-        refreshBtn.classList.remove('is-loading');
-        refreshBtn.removeAttribute('aria-busy');
         refreshBtn.disabled = false;
+        if (state.bgFetchCount === 0) {
+          refreshBtn.classList.remove('is-loading');
+          refreshBtn.removeAttribute('aria-busy');
+        }
       }
     }
   }
@@ -579,31 +755,48 @@
 
   function renderNotifPopover() {
     if (!npListEl) return;
-    clearNode(npListEl);
     var items = state.notifications.slice(0, 8);
     if (items.length === 0) {
-      npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      if (!npListEl.querySelector('.np-empty')) {
+        clearNode(npListEl);
+        npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      }
       return;
     }
-    items.forEach(function (notif) {
-      var id = Number(notif.id || 0);
-      var isRead = Boolean(notif.is_read);
-      var isBusy = state.inFlightNotifs.has(id);
-      var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
-      row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
-      row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
+    reconcileKeyedList(npListEl, items, {
+      skipEnter: true,
+      keyFn: function (notif) { return String(Number(notif.id || 0)); },
+      sigFn: function (notif) {
+        var id = Number(notif.id || 0);
+        return JSON.stringify([
+          id,
+          Boolean(notif.is_read),
+          state.inFlightNotifs.has(id),
+          notif.category || '',
+          notif.created_at || '',
+          notif.message || '',
+        ]);
+      },
+      buildFn: function (notif) {
+        var id = Number(notif.id || 0);
+        var isRead = Boolean(notif.is_read);
+        var isBusy = state.inFlightNotifs.has(id);
+        var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
+        row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
+        row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
 
-      var checkBtn = createEl('button', 'np-item-btn');
-      checkBtn.type = 'button';
-      checkBtn.disabled = isRead || isBusy;
-      checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
-      checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
-      checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-      checkBtn.addEventListener('click', function () {
-        markNotificationRead(id);
-      });
-      row.appendChild(checkBtn);
-      npListEl.appendChild(row);
+        var checkBtn = createEl('button', 'np-item-btn');
+        checkBtn.type = 'button';
+        checkBtn.disabled = isRead || isBusy;
+        checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+        checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+        checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+        checkBtn.addEventListener('click', function () {
+          markNotificationRead(id);
+        });
+        row.appendChild(checkBtn);
+        return row;
+      },
     });
   }
 
@@ -736,8 +929,23 @@
     return card;
   }
 
+  function billSignature(order) {
+    var orderId = Number(order.id || 0);
+    return JSON.stringify([
+      orderId,
+      state.inFlightOrders.has(orderId),
+      order.status || '',
+      order.order_no || '',
+      order.trx_no || '',
+      order.table_code || '',
+      order.table_label || '',
+      order.created_at || '',
+      Number(order.total_int || 0),
+      order.items || [],
+    ]);
+  }
+
   function renderBills() {
-    clearNode(billsGridEl);
     if (!state.hasLoadedBills) return;
 
     var filtered = state.bills.filter(function (order) {
@@ -753,12 +961,15 @@
         billsEmptyTitleEl.textContent = 'Tidak ada tagihan yang cocok';
         billsEmptyDescEl.textContent = 'Coba ubah kata kunci pencarian.';
       }
-      return;
+    } else {
+      billsEmptyEl.hidden = true;
     }
 
-    billsEmptyEl.hidden = true;
-    filtered.forEach(function (order) {
-      billsGridEl.appendChild(buildBillCard(order));
+    reconcileKeyedList(billsGridEl, filtered, {
+      enterClass: 'is-entering',
+      keyFn: function (order) { return String(Number(order.id || 0)); },
+      sigFn: billSignature,
+      buildFn: buildBillCard,
     });
   }
 
@@ -825,8 +1036,28 @@
     return card;
   }
 
+  function transactionSignature(entry) {
+    var order = entry && entry.order ? entry.order : {};
+    var payment = entry && entry.payment ? entry.payment : {};
+    return JSON.stringify([
+      Number(order.id || payment.order_id || 0),
+      order.trx_no || '',
+      order.order_no || '',
+      order.table_code || '',
+      order.table_label || '',
+      order.status || '',
+      Number(order.total_int || 0),
+      payment.id || 0,
+      payment.method || '',
+      Number(payment.total_int || 0),
+      payment.confirmed_at || '',
+      payment.confirmed_by_name || '',
+      payment.cash_received_int,
+      payment.change_int,
+    ]);
+  }
+
   function renderTransactions() {
-    clearNode(trxGridEl);
     if (!state.hasLoadedTrx) return;
 
     var filtered = state.transactions.filter(function (entry) {
@@ -836,60 +1067,73 @@
       return matchesOrderSearch(order, payment, state.trxSearch);
     });
 
-    if (filtered.length === 0) {
-      trxEmptyEl.hidden = false;
-      return;
-    }
+    trxEmptyEl.hidden = filtered.length !== 0;
 
-    trxEmptyEl.hidden = true;
-    filtered.forEach(function (entry) {
-      trxGridEl.appendChild(buildTransactionCard(entry));
+    reconcileKeyedList(trxGridEl, filtered, {
+      enterClass: 'is-entering',
+      keyFn: function (entry) {
+        var order = entry && entry.order ? entry.order : {};
+        var payment = entry && entry.payment ? entry.payment : {};
+        return String(Number(order.id || payment.order_id || payment.id || 0));
+      },
+      sigFn: transactionSignature,
+      buildFn: buildTransactionCard,
     });
   }
 
   function renderNotifications() {
-    clearNode(notifListEl);
     if (!state.hasLoadedNotifs) return;
 
-    if (state.notifications.length === 0) {
-      notifEmptyEl.hidden = false;
-      return;
-    }
+    notifEmptyEl.hidden = state.notifications.length !== 0;
 
-    notifEmptyEl.hidden = true;
-    state.notifications.forEach(function (notif) {
-      var id = Number(notif.id || 0);
-      var isRead = Boolean(notif.is_read);
-      var isBusy = state.inFlightNotifs.has(id);
+    reconcileKeyedList(notifListEl, state.notifications, {
+      enterClass: 'is-entering',
+      keyFn: function (notif) { return String(Number(notif.id || 0)); },
+      sigFn: function (notif) {
+        var id = Number(notif.id || 0);
+        return JSON.stringify([
+          id,
+          Boolean(notif.is_read),
+          state.inFlightNotifs.has(id),
+          notif.category || '',
+          notif.created_at || '',
+          notif.message || '',
+        ]);
+      },
+      buildFn: function (notif) {
+        var id = Number(notif.id || 0);
+        var isRead = Boolean(notif.is_read);
+        var isBusy = state.inFlightNotifs.has(id);
 
-      var card = createEl('article', isRead ? 'notif-card' : 'notif-card is-unread');
-      var body = createEl('div', 'notif-body');
-      var meta = createEl('div', 'notif-meta');
-      meta.appendChild(createEl('span', 'notif-cat', notif.category || 'Notifikasi'));
-      meta.appendChild(createEl('span', '', formatDateTime(notif.created_at)));
-      body.appendChild(meta);
-      body.appendChild(createEl('div', 'notif-msg', notif.message || ''));
+        var card = createEl('article', isRead ? 'notif-card' : 'notif-card is-unread');
+        var body = createEl('div', 'notif-body');
+        var meta = createEl('div', 'notif-meta');
+        meta.appendChild(createEl('span', 'notif-cat', notif.category || 'Notifikasi'));
+        meta.appendChild(createEl('span', '', formatDateTime(notif.created_at)));
+        body.appendChild(meta);
+        body.appendChild(createEl('div', 'notif-msg', notif.message || ''));
 
-      var btn = createEl('button', isRead ? 'btn btn-secondary' : 'btn btn-primary');
-      btn.type = 'button';
-      btn.disabled = isRead || isBusy;
-      if (isRead) {
-        btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-        btn.appendChild(createEl('span', '', 'Sudah dibaca'));
-      } else if (isBusy) {
-        btn.appendChild(createEl('span', 'spinner spinner-navy'));
-        btn.appendChild(createEl('span', '', 'Memproses...'));
-      } else {
-        btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-        btn.appendChild(createEl('span', '', 'Tandai dibaca'));
-      }
-      btn.addEventListener('click', function () {
-        markNotificationRead(id);
-      });
+        var btn = createEl('button', isRead ? 'btn btn-secondary' : 'btn btn-primary');
+        btn.type = 'button';
+        btn.disabled = isRead || isBusy;
+        if (isRead) {
+          btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+          btn.appendChild(createEl('span', '', 'Sudah dibaca'));
+        } else if (isBusy) {
+          btn.appendChild(createEl('span', 'spinner spinner-navy'));
+          btn.appendChild(createEl('span', '', 'Memproses...'));
+        } else {
+          btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+          btn.appendChild(createEl('span', '', 'Tandai dibaca'));
+        }
+        btn.addEventListener('click', function () {
+          markNotificationRead(id);
+        });
 
-      card.appendChild(body);
-      card.appendChild(btn);
-      notifListEl.appendChild(card);
+        card.appendChild(body);
+        card.appendChild(btn);
+        return card;
+      },
     });
   }
 
@@ -1075,7 +1319,7 @@
         }
         showPayError(res.error || 'Gagal mengonfirmasi pembayaran.');
         if (res.status === 409) {
-          await Promise.all([fetchBills(true), fetchTransactions(true)]);
+          await Promise.all([fetchBills(true, true), fetchTransactions(true, true)]);
         }
         return;
       }
@@ -1094,7 +1338,7 @@
       closePaymentDrawer();
       showReceiptPayload(receipt, bannerParts.join(' · '));
       showToast('Pembayaran ' + String(ordInfo.order_no || ('#' + orderId)) + ' berhasil dikonfirmasi.');
-      await refreshActiveData(true);
+      await refreshActiveData(true, true);
     } catch (_err) {
       showPayError('Tidak dapat terhubung ke server saat memproses pembayaran.');
     } finally {
@@ -1383,7 +1627,7 @@
 
   if (refreshBtn) {
     refreshBtn.addEventListener('click', function () {
-      refreshActiveData(false);
+      refreshActiveData(false, true);
     });
   }
 
@@ -1497,5 +1741,5 @@
   // Init
   initTheme();
   initSidebarCollapse();
-  refreshActiveData(false);
+  refreshActiveData(false, true);
 })();

@@ -38,6 +38,10 @@
     hasLoadedQueue: false,
     hasLoadedHistory: false,
     hasLoadedNotifs: false,
+    lastFetchedAt: {},
+    reqSeq: { queue: 0, history: 0, notifications: 0 },
+    inFlight: { queue: null, history: null, notifications: null },
+    bgFetchCount: 0,
     inFlightOrders: new Set(),
     inFlightNotifs: new Set(),
     markingAll: false,
@@ -150,6 +154,120 @@
   function clearNode(node) {
     while (node.firstChild) {
       node.removeChild(node.firstChild);
+    }
+  }
+
+  var TAB_FRESH_MS = 5000;
+  var reconcileInitialized = new WeakSet();
+
+  function isCacheFresh(key, ttlMs) {
+    var ts = Number(state.lastFetchedAt[key] || 0);
+    if (!ts) return false;
+    return (Date.now() - ts) < (ttlMs || TAB_FRESH_MS);
+  }
+
+  function setTopbarIndicator(delta) {
+    state.bgFetchCount = Math.max(0, state.bgFetchCount + delta);
+    if (!refreshBtn) return;
+    if (state.bgFetchCount > 0 || state.isRefreshing) {
+      refreshBtn.classList.add('is-loading');
+      refreshBtn.setAttribute('aria-busy', 'true');
+    } else {
+      refreshBtn.classList.remove('is-loading');
+      refreshBtn.removeAttribute('aria-busy');
+    }
+  }
+
+  function attachEnterCleanup(node, enterClass) {
+    if (!node || !enterClass || !node.classList) return;
+    node.classList.add(enterClass);
+    var cleanup = function () {
+      node.classList.remove(enterClass);
+    };
+    if (typeof node.addEventListener === 'function') {
+      node.addEventListener('animationend', cleanup, { once: true });
+    }
+  }
+
+  function reconcileKeyedList(container, items, opts) {
+    if (!container) return;
+    var list = Array.isArray(items) ? items : [];
+    var keyFn = opts.keyFn;
+    var sigFn = opts.sigFn;
+    var buildFn = opts.buildFn;
+    var updateFn = opts.updateFn || null;
+    var enterClass = opts.skipEnter ? '' : (opts.enterClass || 'is-entering');
+    var isInitial = !reconcileInitialized.has(container);
+
+    var existingByKey = new Map();
+    var child = container.firstChild;
+    while (child) {
+      var nextSibling = child.nextSibling;
+      if (child.nodeType === 1 && child.getAttribute('data-key') !== null) {
+        var existingKey = child.getAttribute('data-key');
+        if (existingByKey.has(existingKey)) {
+          container.removeChild(child);
+        } else {
+          existingByKey.set(existingKey, child);
+        }
+      } else {
+        container.removeChild(child);
+      }
+      child = nextSibling;
+    }
+
+    var desiredNodes = [];
+    var seenKeys = new Set();
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var key = String(keyFn(item, i));
+      var sig = String(sigFn(item, i));
+      seenKeys.add(key);
+
+      var node = existingByKey.get(key);
+      if (node) {
+        if (node.getAttribute('data-sig') !== sig) {
+          if (updateFn && updateFn(node, item, i) === true) {
+            node.setAttribute('data-sig', sig);
+          } else {
+            var replaced = buildFn(item, i);
+            replaced.setAttribute('data-key', key);
+            replaced.setAttribute('data-sig', sig);
+            if (node.parentNode === container) {
+              container.replaceChild(replaced, node);
+            }
+            node = replaced;
+          }
+        }
+      } else {
+        node = buildFn(item, i);
+        node.setAttribute('data-key', key);
+        node.setAttribute('data-sig', sig);
+        if (!isInitial && enterClass) {
+          attachEnterCleanup(node, enterClass);
+        }
+      }
+      desiredNodes.push(node);
+    }
+
+    existingByKey.forEach(function (oldNode, oldKey) {
+      if (!seenKeys.has(oldKey) && oldNode.parentNode === container) {
+        container.removeChild(oldNode);
+      }
+    });
+
+    var cursor = container.firstChild;
+    for (var j = 0; j < desiredNodes.length; j++) {
+      var target = desiredNodes[j];
+      if (target === cursor) {
+        cursor = cursor.nextSibling;
+      } else {
+        container.insertBefore(target, cursor);
+      }
+    }
+
+    if (list.length > 0) {
+      reconcileInitialized.add(container);
     }
   }
 
@@ -329,7 +447,7 @@
     if (bellBtn) bellBtn.setAttribute('aria-expanded', state.notifPopoverOpen ? 'true' : 'false');
     if (state.notifPopoverOpen) {
       renderNotifPopover();
-      fetchNotifications(true);
+      fetchNotifications(true, false);
     }
   }
 
@@ -352,11 +470,11 @@
     if (pageTitleEl) pageTitleEl.textContent = TAB_TITLES[tab];
 
     if (tab === 'queue') {
-      fetchQueue(false);
+      fetchQueue(true, false);
     } else if (tab === 'history') {
-      fetchHistory(false);
+      fetchHistory(true, false);
     } else if (tab === 'notifications') {
-      fetchNotifications(false);
+      fetchNotifications(true, false);
     }
   }
 
@@ -373,105 +491,166 @@
   }
 
   // API Fetching
-  async function fetchQueue(silent) {
-    if (!window.RestoApi) return;
-    if (!silent && !state.hasLoadedQueue) {
+  function fetchQueue(silent, force) {
+    if (!window.RestoApi) return Promise.resolve();
+    if (!force && state.inFlight.queue) return state.inFlight.queue;
+    if (!force && state.hasLoadedQueue && isCacheFresh('queue', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.queue += 1);
+    var showFullLoading = !state.hasLoadedQueue;
+    if (showFullLoading && !silent) {
       queueLoadingEl.hidden = false;
       queueEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'queue') {
+      setTopbarIndicator(1);
     }
 
-    try {
-      var res = await window.RestoApi.get('/api/kitchen/queue');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat antrean pesanan.')) {
-          queueLoadingEl.hidden = true;
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/kitchen/queue');
+        if (seq !== state.reqSeq.queue) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat antrean pesanan.')) {
+            queueLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
-      }
 
-      var payload = res.data || {};
-      state.summary = payload.summary || { total_active: 0, menunggu: 0, diterima: 0, diproses: 0, siap: 0 };
-      state.queueOrders = Array.isArray(payload.orders) ? payload.orders : [];
-      state.hasLoadedQueue = true;
-      queueLoadingEl.hidden = true;
-      hideError();
-      renderSummary();
-      renderQueue();
-      updateSyncTimestamp();
-    } catch (_err) {
-      queueLoadingEl.hidden = true;
-      if (!silent) {
-        showError('Tidak dapat terhubung ke server. Periksa koneksi jaringan lalu coba lagi.');
+        var payload = res.data || {};
+        state.summary = payload.summary || { total_active: 0, menunggu: 0, diterima: 0, diproses: 0, siap: 0 };
+        state.queueOrders = Array.isArray(payload.orders) ? payload.orders : [];
+        state.hasLoadedQueue = true;
+        state.lastFetchedAt.queue = Date.now();
+        queueLoadingEl.hidden = true;
+        hideError();
+        renderSummary();
+        renderQueue();
+        updateSyncTimestamp();
+      } catch (_err) {
+        if (seq !== state.reqSeq.queue) return;
+        queueLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedQueue) {
+          showError('Tidak dapat terhubung ke server. Periksa koneksi jaringan lalu coba lagi.');
+        }
+      } finally {
+        if (state.inFlight.queue === p) state.inFlight.queue = null;
+        if (!showFullLoading && silent && state.activeTab === 'queue') setTopbarIndicator(-1);
       }
-    }
+    })();
+
+    state.inFlight.queue = p;
+    return p;
   }
 
-  async function fetchHistory(silent) {
-    if (!window.RestoApi) return;
-    if (!silent && !state.hasLoadedHistory) {
+  function fetchHistory(silent, force) {
+    if (!window.RestoApi) return Promise.resolve();
+    if (!force && state.inFlight.history) return state.inFlight.history;
+    if (!force && state.hasLoadedHistory && isCacheFresh('history', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.history += 1);
+    var showFullLoading = !state.hasLoadedHistory;
+    if (showFullLoading && !silent) {
       historyLoadingEl.hidden = false;
       historyEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'history') {
+      setTopbarIndicator(1);
     }
 
-    try {
-      var res = await window.RestoApi.get('/api/kitchen/history?limit=50');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat riwayat pesanan.')) {
-          historyLoadingEl.hidden = true;
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/kitchen/history?limit=50');
+        if (seq !== state.reqSeq.history) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat riwayat pesanan.')) {
+            historyLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
-      }
 
-      state.historyOrders = Array.isArray(res.data) ? res.data : [];
-      state.hasLoadedHistory = true;
-      historyLoadingEl.hidden = true;
-      hideError();
-      renderHistory();
-      updateSyncTimestamp();
-    } catch (_err) {
-      historyLoadingEl.hidden = true;
-      if (!silent) {
-        showError('Tidak dapat memuat riwayat pesanan karena gangguan jaringan.');
+        state.historyOrders = Array.isArray(res.data) ? res.data : [];
+        state.hasLoadedHistory = true;
+        state.lastFetchedAt.history = Date.now();
+        historyLoadingEl.hidden = true;
+        hideError();
+        renderHistory();
+        updateSyncTimestamp();
+      } catch (_err) {
+        if (seq !== state.reqSeq.history) return;
+        historyLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedHistory) {
+          showError('Tidak dapat memuat riwayat pesanan karena gangguan jaringan.');
+        }
+      } finally {
+        if (state.inFlight.history === p) state.inFlight.history = null;
+        if (!showFullLoading && silent && state.activeTab === 'history') setTopbarIndicator(-1);
       }
-    }
+    })();
+
+    state.inFlight.history = p;
+    return p;
   }
 
-  async function fetchNotifications(silent) {
-    if (!window.RestoApi) return;
-    if (!silent && !state.hasLoadedNotifs) {
+  function fetchNotifications(silent, force) {
+    if (!window.RestoApi) return Promise.resolve();
+    if (!force && state.inFlight.notifications) return state.inFlight.notifications;
+    if (!force && state.hasLoadedNotifs && isCacheFresh('notifications', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.notifications += 1);
+    var showFullLoading = !state.hasLoadedNotifs;
+    if (showFullLoading && !silent) {
       notifLoadingEl.hidden = false;
       notifEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'notifications') {
+      setTopbarIndicator(1);
     }
 
-    try {
-      var res = await window.RestoApi.get('/api/kitchen/notifications?limit=50');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat notifikasi dapur.')) {
-          notifLoadingEl.hidden = true;
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/kitchen/notifications?limit=50');
+        if (seq !== state.reqSeq.notifications) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat notifikasi dapur.')) {
+            notifLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
-      }
 
-      state.notifications = Array.isArray(res.data) ? res.data : [];
-      state.hasLoadedNotifs = true;
-      notifLoadingEl.hidden = true;
-      renderNotifications();
-      renderNotifPopover();
-      renderNotifBadges();
-      if (state.activeTab === 'notifications') {
-        updateSyncTimestamp();
+        state.notifications = Array.isArray(res.data) ? res.data : [];
+        state.hasLoadedNotifs = true;
+        state.lastFetchedAt.notifications = Date.now();
+        notifLoadingEl.hidden = true;
+        renderNotifications();
+        renderNotifPopover();
+        renderNotifBadges();
+        if (state.activeTab === 'notifications') {
+          updateSyncTimestamp();
+        }
+      } catch (_err) {
+        if (seq !== state.reqSeq.notifications) return;
+        notifLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedNotifs) {
+          showError('Tidak dapat memuat notifikasi karena gangguan jaringan.');
+        }
+      } finally {
+        if (state.inFlight.notifications === p) state.inFlight.notifications = null;
+        if (!showFullLoading && silent && state.activeTab === 'notifications') setTopbarIndicator(-1);
       }
-    } catch (_err) {
-      notifLoadingEl.hidden = true;
-      if (!silent) {
-        showError('Tidak dapat memuat notifikasi karena gangguan jaringan.');
-      }
-    }
+    })();
+
+    state.inFlight.notifications = p;
+    return p;
   }
 
-  async function refreshActiveData(silent) {
+  async function refreshActiveData(silent, force) {
     if (state.isRefreshing || state.redirecting) return;
     state.isRefreshing = true;
+    var doForce = force !== false;
     var showSpinner = !silent && Boolean(refreshBtn);
     if (showSpinner) {
       refreshBtn.classList.add('is-loading');
@@ -480,23 +659,25 @@
     }
 
     try {
-      var tasks = [fetchNotifications(silent)];
+      var tasks = [fetchNotifications(silent, doForce)];
       if (state.activeTab === 'queue') {
-        tasks.push(fetchQueue(silent));
+        tasks.push(fetchQueue(silent, doForce));
       } else if (state.activeTab === 'history') {
-        tasks.push(fetchHistory(silent));
+        tasks.push(fetchHistory(silent, doForce));
         // Perbarui badge antrean aktif secara diam-diam.
-        tasks.push(fetchQueue(true));
+        tasks.push(fetchQueue(true, doForce));
       } else {
-        tasks.push(fetchQueue(true));
+        tasks.push(fetchQueue(true, doForce));
       }
       await Promise.all(tasks);
     } finally {
       state.isRefreshing = false;
       if (showSpinner) {
-        refreshBtn.classList.remove('is-loading');
-        refreshBtn.removeAttribute('aria-busy');
         refreshBtn.disabled = false;
+        if (state.bgFetchCount === 0) {
+          refreshBtn.classList.remove('is-loading');
+          refreshBtn.removeAttribute('aria-busy');
+        }
       }
     }
   }
@@ -541,31 +722,48 @@
 
   function renderNotifPopover() {
     if (!npListEl) return;
-    clearNode(npListEl);
     var items = state.notifications.slice(0, 8);
     if (items.length === 0) {
-      npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      if (!npListEl.querySelector('.np-empty')) {
+        clearNode(npListEl);
+        npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      }
       return;
     }
-    items.forEach(function (notif) {
-      var id = Number(notif.id || 0);
-      var isRead = Boolean(notif.is_read);
-      var isBusy = state.inFlightNotifs.has(id);
-      var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
-      row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
-      row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
+    reconcileKeyedList(npListEl, items, {
+      skipEnter: true,
+      keyFn: function (notif) { return String(Number(notif.id || 0)); },
+      sigFn: function (notif) {
+        var id = Number(notif.id || 0);
+        return JSON.stringify([
+          id,
+          Boolean(notif.is_read),
+          state.inFlightNotifs.has(id),
+          notif.category || '',
+          notif.created_at || '',
+          notif.message || '',
+        ]);
+      },
+      buildFn: function (notif) {
+        var id = Number(notif.id || 0);
+        var isRead = Boolean(notif.is_read);
+        var isBusy = state.inFlightNotifs.has(id);
+        var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
+        row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
+        row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
 
-      var checkBtn = createEl('button', 'np-item-btn');
-      checkBtn.type = 'button';
-      checkBtn.disabled = isRead || isBusy;
-      checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
-      checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
-      checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-      checkBtn.addEventListener('click', function () {
-        markNotificationRead(id);
-      });
-      row.appendChild(checkBtn);
-      npListEl.appendChild(row);
+        var checkBtn = createEl('button', 'np-item-btn');
+        checkBtn.type = 'button';
+        checkBtn.disabled = isRead || isBusy;
+        checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+        checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+        checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+        checkBtn.addEventListener('click', function () {
+          markNotificationRead(id);
+        });
+        row.appendChild(checkBtn);
+        return row;
+      },
     });
   }
 
@@ -704,8 +902,25 @@
     return card;
   }
 
+  function orderCardSignature(order, opts) {
+    var orderId = Number(order.id || 0);
+    return JSON.stringify([
+      orderId,
+      state.inFlightOrders.has(orderId),
+      Boolean(opts && opts.showAdvance),
+      Boolean(opts && opts.isOldestWaiting),
+      order.status || 'Menunggu',
+      order.next_status || '',
+      order.order_no || '',
+      order.table_code || '',
+      order.table_label || '',
+      order.created_at || '',
+      order.cancelled_reason || '',
+      order.items || [],
+    ]);
+  }
+
   function renderQueue() {
-    clearNode(queueGroupsEl);
     if (!state.hasLoadedQueue) return;
 
     var filtered = state.queueOrders.filter(function (order) {
@@ -722,6 +937,12 @@
         queueEmptyTitleEl.textContent = 'Tidak ada pesanan yang cocok';
         queueEmptyDescEl.textContent = 'Coba ubah filter status atau kata kunci pencarian.';
       }
+      reconcileKeyedList(queueGroupsEl, [], {
+        skipEnter: true,
+        keyFn: function (g) { return g.status; },
+        sigFn: function (g) { return g.status; },
+        buildFn: function () { return createEl('section', 'group-section'); },
+      });
       return;
     }
 
@@ -737,91 +958,140 @@
     }
 
     var statusesToRender = state.statusFilter ? [state.statusFilter] : ACTIVE_STATUSES;
+    var groups = [];
     statusesToRender.forEach(function (status) {
       var groupOrders = filtered.filter(function (o) {
         return o.status === status;
       });
-      if (groupOrders.length === 0) return;
+      if (groupOrders.length > 0) {
+        groups.push({ status: status, orders: groupOrders });
+      }
+    });
 
-      var section = createEl('section', 'group-section');
-      var header = createEl('div', 'group-header');
-      header.appendChild(createEl('h2', 'group-title', status));
-      header.appendChild(createEl('span', 'group-count', String(groupOrders.length)));
-      section.appendChild(header);
+    reconcileKeyedList(queueGroupsEl, groups, {
+      skipEnter: true,
+      keyFn: function (g) { return g.status; },
+      sigFn: function (g) { return g.status + '|' + g.orders.length; },
+      buildFn: function (g) {
+        var section = createEl('section', 'group-section');
+        var header = createEl('div', 'group-header');
+        header.appendChild(createEl('h2', 'group-title', g.status));
+        header.appendChild(createEl('span', 'group-count', String(g.orders.length)));
+        section.appendChild(header);
+        section.appendChild(createEl('div', 'orders-grid order-grid'));
+        return section;
+      },
+      updateFn: function (section, g) {
+        var countEl = section.querySelector('.group-count');
+        if (!countEl) return false;
+        countEl.textContent = String(g.orders.length);
+        return true;
+      },
+    });
 
-      var grid = createEl('div', 'orders-grid order-grid');
-      groupOrders.forEach(function (order) {
-        var isOldest = status === 'Menunggu' && Number(order.id || 0) === oldestWaitingId;
-        grid.appendChild(buildOrderCard(order, { showAdvance: true, isOldestWaiting: isOldest }));
+    groups.forEach(function (g) {
+      var section = null;
+      var node = queueGroupsEl.firstChild;
+      while (node) {
+        if (node.nodeType === 1 && node.getAttribute('data-key') === g.status) {
+          section = node;
+          break;
+        }
+        node = node.nextSibling;
+      }
+      if (!section) return;
+      var grid = section.querySelector('.orders-grid');
+      if (!grid) return;
+      reconcileKeyedList(grid, g.orders, {
+        enterClass: 'is-entering',
+        keyFn: function (order) { return String(Number(order.id || 0)); },
+        sigFn: function (order) {
+          var isOldest = g.status === 'Menunggu' && Number(order.id || 0) === oldestWaitingId;
+          return orderCardSignature(order, { showAdvance: true, isOldestWaiting: isOldest });
+        },
+        buildFn: function (order) {
+          var isOldest = g.status === 'Menunggu' && Number(order.id || 0) === oldestWaitingId;
+          return buildOrderCard(order, { showAdvance: true, isOldestWaiting: isOldest });
+        },
       });
-      section.appendChild(grid);
-      queueGroupsEl.appendChild(section);
     });
   }
 
   function renderHistory() {
-    clearNode(historyGridEl);
     if (!state.hasLoadedHistory) return;
 
     var filtered = state.historyOrders.filter(function (order) {
       return matchesSearch(order, state.historySearch);
     });
 
-    if (filtered.length === 0) {
-      historyEmptyEl.hidden = false;
-      return;
-    }
+    historyEmptyEl.hidden = filtered.length !== 0;
 
-    historyEmptyEl.hidden = true;
-    filtered.forEach(function (order) {
-      historyGridEl.appendChild(buildOrderCard(order, { showAdvance: false, isOldestWaiting: false }));
+    reconcileKeyedList(historyGridEl, filtered, {
+      enterClass: 'is-entering',
+      keyFn: function (order) { return String(Number(order.id || 0)); },
+      sigFn: function (order) {
+        return orderCardSignature(order, { showAdvance: false, isOldestWaiting: false });
+      },
+      buildFn: function (order) {
+        return buildOrderCard(order, { showAdvance: false, isOldestWaiting: false });
+      },
     });
   }
 
   function renderNotifications() {
-    clearNode(notifListEl);
     if (!state.hasLoadedNotifs) return;
 
-    if (state.notifications.length === 0) {
-      notifEmptyEl.hidden = false;
-      return;
-    }
+    notifEmptyEl.hidden = state.notifications.length !== 0;
 
-    notifEmptyEl.hidden = true;
-    state.notifications.forEach(function (notif) {
-      var id = Number(notif.id || 0);
-      var isRead = Boolean(notif.is_read);
-      var isBusy = state.inFlightNotifs.has(id);
+    reconcileKeyedList(notifListEl, state.notifications, {
+      enterClass: 'is-entering',
+      keyFn: function (notif) { return String(Number(notif.id || 0)); },
+      sigFn: function (notif) {
+        var id = Number(notif.id || 0);
+        return JSON.stringify([
+          id,
+          Boolean(notif.is_read),
+          state.inFlightNotifs.has(id),
+          notif.category || '',
+          notif.created_at || '',
+          notif.message || '',
+        ]);
+      },
+      buildFn: function (notif) {
+        var id = Number(notif.id || 0);
+        var isRead = Boolean(notif.is_read);
+        var isBusy = state.inFlightNotifs.has(id);
 
-      var card = createEl('article', isRead ? 'notif-card' : 'notif-card is-unread');
-      var body = createEl('div', 'notif-body');
-      var meta = createEl('div', 'notif-meta');
-      meta.appendChild(createEl('span', 'notif-cat', notif.category || 'Notifikasi'));
-      meta.appendChild(createEl('span', '', formatDateTime(notif.created_at)));
-      body.appendChild(meta);
-      body.appendChild(createEl('div', 'notif-msg', notif.message || ''));
+        var card = createEl('article', isRead ? 'notif-card' : 'notif-card is-unread');
+        var body = createEl('div', 'notif-body');
+        var meta = createEl('div', 'notif-meta');
+        meta.appendChild(createEl('span', 'notif-cat', notif.category || 'Notifikasi'));
+        meta.appendChild(createEl('span', '', formatDateTime(notif.created_at)));
+        body.appendChild(meta);
+        body.appendChild(createEl('div', 'notif-msg', notif.message || ''));
 
-      var btn = createEl('button', isRead ? 'btn btn-secondary' : 'btn btn-primary');
-      btn.type = 'button';
-      btn.disabled = isRead || isBusy;
-      if (isRead) {
-        btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-        btn.appendChild(createEl('span', '', 'Sudah dibaca'));
-      } else if (isBusy) {
-        btn.appendChild(createEl('span', 'spinner'));
-        btn.appendChild(createEl('span', '', 'Memproses...'));
-      } else {
-        btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-        btn.appendChild(createEl('span', '', 'Tandai dibaca'));
-      }
+        var btn = createEl('button', isRead ? 'btn btn-secondary' : 'btn btn-primary');
+        btn.type = 'button';
+        btn.disabled = isRead || isBusy;
+        if (isRead) {
+          btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+          btn.appendChild(createEl('span', '', 'Sudah dibaca'));
+        } else if (isBusy) {
+          btn.appendChild(createEl('span', 'spinner'));
+          btn.appendChild(createEl('span', '', 'Memproses...'));
+        } else {
+          btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+          btn.appendChild(createEl('span', '', 'Tandai dibaca'));
+        }
 
-      btn.addEventListener('click', function () {
-        markNotificationRead(id);
-      });
+        btn.addEventListener('click', function () {
+          markNotificationRead(id);
+        });
 
-      card.appendChild(body);
-      card.appendChild(btn);
-      notifListEl.appendChild(card);
+        card.appendChild(body);
+        card.appendChild(btn);
+        return card;
+      },
     });
   }
 
@@ -851,7 +1121,7 @@
         }
         showError(res.error || 'Gagal memperbarui status pesanan.');
         if (res.status === 409) {
-          await fetchQueue(true);
+          await fetchQueue(true, true);
         }
         return;
       }
@@ -866,7 +1136,7 @@
         renderDetailContent(updated);
       }
 
-      await refreshActiveData(true);
+      await refreshActiveData(true, true);
     } catch (_err) {
       showError('Tidak dapat terhubung ke server saat memperbarui status pesanan.');
     } finally {
@@ -916,7 +1186,7 @@
           showError(errMsg);
         }
         if (res.status === 409) {
-          await fetchQueue(true);
+          await fetchQueue(true, true);
         }
         return;
       }
@@ -931,7 +1201,7 @@
         renderDetailContent(cancelled);
       }
 
-      await refreshActiveData(true);
+      await refreshActiveData(true, true);
     } catch (_err) {
       if (detailCancelErrorEl) {
         detailCancelErrorEl.textContent = 'Tidak dapat terhubung ke server saat membatalkan pesanan.';
@@ -1252,7 +1522,7 @@
 
   if (refreshBtn) {
     refreshBtn.addEventListener('click', function () {
-      refreshActiveData(false);
+      refreshActiveData(false, true);
     });
   }
 
@@ -1342,5 +1612,5 @@
   // Init
   initTheme();
   initSidebarCollapse();
-  refreshActiveData(false);
+  refreshActiveData(false, true);
 })();

@@ -44,11 +44,35 @@
     staffRoleFilter: '',
     settings: null,
     notifications: [],
+    hasLoadedDashboard: false,
+    hasLoadedReport: false,
     hasLoadedCatalog: false,
     hasLoadedTables: false,
     hasLoadedStaff: false,
     hasLoadedSettings: false,
     hasLoadedNotifs: false,
+    reportCache: {},
+    lastFetchedAt: {},
+    reqSeq: {
+      dashboard: 0,
+      reports: 0,
+      catalog: 0,
+      tables: 0,
+      staff: 0,
+      settings: 0,
+      notifications: 0,
+    },
+    inFlight: {
+      dashboard: null,
+      reports: null,
+      reportPeriod: '',
+      catalog: null,
+      tables: null,
+      staff: null,
+      settings: null,
+      notifications: null,
+    },
+    bgFetchCount: 0,
     inFlightNotifs: new Set(),
     markingAll: false,
     isLoggingOut: false,
@@ -550,6 +574,120 @@
     }
   }
 
+  var TAB_FRESH_MS = 15000;
+  var reconcileInitialized = new WeakSet();
+
+  function isCacheFresh(key, ttlMs) {
+    var ts = Number(state.lastFetchedAt[key] || 0);
+    if (!ts) return false;
+    return (Date.now() - ts) < (ttlMs || TAB_FRESH_MS);
+  }
+
+  function setTopbarIndicator(delta) {
+    state.bgFetchCount = Math.max(0, state.bgFetchCount + delta);
+    if (!refreshBtn) return;
+    if (state.bgFetchCount > 0) {
+      refreshBtn.classList.add('is-loading');
+      refreshBtn.setAttribute('aria-busy', 'true');
+    } else if (activeRefreshCount === 0) {
+      refreshBtn.classList.remove('is-loading');
+      refreshBtn.removeAttribute('aria-busy');
+    }
+  }
+
+  function attachEnterCleanup(node, enterClass) {
+    if (!node || !enterClass || !node.classList) return;
+    node.classList.add(enterClass);
+    var cleanup = function () {
+      node.classList.remove(enterClass);
+    };
+    if (typeof node.addEventListener === 'function') {
+      node.addEventListener('animationend', cleanup, { once: true });
+    }
+  }
+
+  function reconcileKeyedList(container, items, opts) {
+    if (!container) return;
+    var list = Array.isArray(items) ? items : [];
+    var keyFn = opts.keyFn;
+    var sigFn = opts.sigFn;
+    var buildFn = opts.buildFn;
+    var updateFn = opts.updateFn || null;
+    var enterClass = opts.skipEnter ? '' : (opts.enterClass || 'is-entering');
+    var isInitial = !reconcileInitialized.has(container);
+
+    var existingByKey = new Map();
+    var child = container.firstChild;
+    while (child) {
+      var nextSibling = child.nextSibling;
+      if (child.nodeType === 1 && child.getAttribute('data-key') !== null) {
+        var existingKey = child.getAttribute('data-key');
+        if (existingByKey.has(existingKey)) {
+          container.removeChild(child);
+        } else {
+          existingByKey.set(existingKey, child);
+        }
+      } else {
+        container.removeChild(child);
+      }
+      child = nextSibling;
+    }
+
+    var desiredNodes = [];
+    var seenKeys = new Set();
+    for (var i = 0; i < list.length; i++) {
+      var item = list[i];
+      var key = String(keyFn(item, i));
+      var sig = String(sigFn(item, i));
+      seenKeys.add(key);
+
+      var node = existingByKey.get(key);
+      if (node) {
+        if (node.getAttribute('data-sig') !== sig) {
+          if (updateFn && updateFn(node, item, i) === true) {
+            node.setAttribute('data-sig', sig);
+          } else {
+            var replaced = buildFn(item, i);
+            replaced.setAttribute('data-key', key);
+            replaced.setAttribute('data-sig', sig);
+            if (node.parentNode === container) {
+              container.replaceChild(replaced, node);
+            }
+            node = replaced;
+          }
+        }
+      } else {
+        node = buildFn(item, i);
+        node.setAttribute('data-key', key);
+        node.setAttribute('data-sig', sig);
+        if (!isInitial && enterClass) {
+          attachEnterCleanup(node, enterClass);
+        }
+      }
+      desiredNodes.push(node);
+    }
+
+    existingByKey.forEach(function (oldNode, oldKey) {
+      if (!seenKeys.has(oldKey) && oldNode.parentNode === container) {
+        container.removeChild(oldNode);
+      }
+    });
+
+    var cursor = container.firstChild;
+    for (var j = 0; j < desiredNodes.length; j++) {
+      var target = desiredNodes[j];
+      if (target === cursor) {
+        cursor = cursor.nextSibling;
+      } else {
+        container.insertBefore(target, cursor);
+      }
+    }
+
+    if (list.length > 0) {
+      reconcileInitialized.add(container);
+    }
+  }
+
   function formatRupiah(value) {
     if (window.RestoApi && typeof window.RestoApi.formatRupiah === 'function') {
       return window.RestoApi.formatRupiah(value);
@@ -877,7 +1015,7 @@
     bellBtn.setAttribute('aria-expanded', state.notifPopoverOpen ? 'true' : 'false');
     if (state.notifPopoverOpen) {
       renderNotifPopover();
-      fetchNotifications(true);
+      fetchNotifications(true, false);
     }
   }
 
@@ -903,18 +1041,18 @@
     });
 
     pageTitleEl.textContent = TAB_TITLES[tab];
-    loadActiveTabData(false);
+    loadActiveTabData(true, false);
   }
 
-  function loadActiveTabData(silent) {
+  function loadActiveTabData(silent, force) {
     var tab = state.activeTab;
-    if (tab === 'dashboard') return fetchDashboard(silent);
-    if (tab === 'reports') return fetchReport(state.reportPeriod, silent);
-    if (tab === 'menus' || tab === 'categories' || tab === 'spice' || tab === 'addons') return fetchCatalog(silent);
-    if (tab === 'tables') return fetchTables(silent);
-    if (tab === 'staff') return fetchStaff(silent);
-    if (tab === 'settings') return fetchSettings(silent);
-    if (tab === 'notifications') return fetchNotifications(silent);
+    if (tab === 'dashboard') return fetchDashboard(silent, force);
+    if (tab === 'reports') return fetchReport(state.reportPeriod, silent, force);
+    if (tab === 'menus' || tab === 'categories' || tab === 'spice' || tab === 'addons') return fetchCatalog(silent, force);
+    if (tab === 'tables') return fetchTables(silent, force);
+    if (tab === 'staff') return fetchStaff(silent, force);
+    if (tab === 'settings') return fetchSettings(silent, force);
+    if (tab === 'notifications') return fetchNotifications(silent, force);
     return Promise.resolve();
   }
 
@@ -1030,33 +1168,53 @@
 
   // Shared Progress Bars builder
   function renderMethodBars(container, methodsObj) {
-    clearNode(container);
     var names = ['Tunai', 'QRIS', 'EDC'];
     var maxTotal = 0;
     names.forEach(function (m) {
       var t = Number((methodsObj && methodsObj[m] && methodsObj[m].total_int) || 0);
       if (t > maxTotal) maxTotal = t;
     });
+    var safeMax = maxTotal > 0 ? maxTotal : 1;
 
-    names.forEach(function (m) {
-      var entry = (methodsObj && methodsObj[m]) || { count: 0, total_int: 0 };
-      var total = Number(entry.total_int || 0);
-      var count = Number(entry.count || 0);
+    reconcileKeyedList(container, names, {
+      skipEnter: true,
+      keyFn: function (m) { return m; },
+      sigFn: function (m) {
+        var entry = (methodsObj && methodsObj[m]) || { count: 0, total_int: 0 };
+        return m + '|' + Number(entry.count || 0) + '|' + Number(entry.total_int || 0) + '|' + safeMax;
+      },
+      buildFn: function (m) {
+        var entry = (methodsObj && methodsObj[m]) || { count: 0, total_int: 0 };
+        var total = Number(entry.total_int || 0);
+        var count = Number(entry.count || 0);
+        var row = createEl('div', 'bar-row');
+        var meta = createEl('div', 'bar-meta');
+        meta.appendChild(createEl('span', '', m + ' (' + count + ' trx)'));
+        meta.appendChild(createEl('strong', '', formatRupiah(total)));
+        row.appendChild(meta);
 
-      var row = createEl('div', 'bar-row');
-      var meta = createEl('div', 'bar-meta');
-      meta.appendChild(createEl('span', '', m + ' (' + count + ' trx)'));
-      meta.appendChild(createEl('strong', '', formatRupiah(total)));
-      row.appendChild(meta);
-
-      var prog = document.createElement('progress');
-      prog.className = 'bar-progress';
-      prog.max = maxTotal > 0 ? maxTotal : 1;
-      prog.value = total;
-      prog.setAttribute('aria-label', 'Total ' + m);
-      row.appendChild(prog);
-
-      container.appendChild(row);
+        var prog = document.createElement('progress');
+        prog.className = 'bar-progress';
+        prog.max = safeMax;
+        prog.value = total;
+        prog.setAttribute('aria-label', 'Total ' + m);
+        row.appendChild(prog);
+        return row;
+      },
+      updateFn: function (row, m) {
+        var entry = (methodsObj && methodsObj[m]) || { count: 0, total_int: 0 };
+        var total = Number(entry.total_int || 0);
+        var count = Number(entry.count || 0);
+        var labelSpan = row.querySelector('.bar-meta span');
+        var valueEl = row.querySelector('.bar-meta strong');
+        var prog = row.querySelector('progress');
+        if (!labelSpan || !valueEl || !prog) return false;
+        labelSpan.textContent = m + ' (' + count + ' trx)';
+        valueEl.textContent = formatRupiah(total);
+        prog.max = safeMax;
+        prog.value = total;
+        return true;
+      },
     });
   }
 
@@ -1088,57 +1246,98 @@
 
   function renderNotifPopover() {
     if (!npListEl) return;
-    clearNode(npListEl);
     var items = state.notifications.slice(0, 8);
     if (items.length === 0) {
-      npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      if (!npListEl.querySelector('.np-empty')) {
+        clearNode(npListEl);
+        npListEl.appendChild(createEl('div', 'np-empty', 'Belum ada notifikasi.'));
+      }
       return;
     }
-    items.forEach(function (notif) {
-      var id = Number(notif.id || 0);
-      var isRead = Boolean(notif.is_read);
-      var isBusy = state.inFlightNotifs.has(id);
-      var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
-      row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
-      row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
+    reconcileKeyedList(npListEl, items, {
+      skipEnter: true,
+      keyFn: function (notif) { return String(Number(notif.id || 0)); },
+      sigFn: function (notif) {
+        var id = Number(notif.id || 0);
+        return JSON.stringify([
+          id,
+          Boolean(notif.is_read),
+          state.inFlightNotifs.has(id),
+          notif.category || '',
+          notif.created_at || '',
+          notif.message || '',
+        ]);
+      },
+      buildFn: function (notif) {
+        var id = Number(notif.id || 0);
+        var isRead = Boolean(notif.is_read);
+        var isBusy = state.inFlightNotifs.has(id);
+        var row = createEl('div', isRead ? 'np-item' : 'np-item is-unread');
+        row.appendChild(createEl('div', 'np-item-meta', (notif.category || 'Info') + ' · ' + formatDateTime(notif.created_at)));
+        row.appendChild(createEl('div', 'np-item-msg', notif.message || ''));
 
-      var checkBtn = createEl('button', 'np-item-btn');
-      checkBtn.type = 'button';
-      checkBtn.disabled = isRead || isBusy;
-      checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
-      checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
-      checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-      checkBtn.addEventListener('click', function () {
-        markNotificationRead(id);
-      });
-      row.appendChild(checkBtn);
-      npListEl.appendChild(row);
+        var checkBtn = createEl('button', 'np-item-btn');
+        checkBtn.type = 'button';
+        checkBtn.disabled = isRead || isBusy;
+        checkBtn.setAttribute('aria-label', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+        checkBtn.setAttribute('title', isRead ? 'Sudah dibaca' : 'Tandai dibaca');
+        checkBtn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+        checkBtn.addEventListener('click', function () {
+          markNotificationRead(id);
+        });
+        row.appendChild(checkBtn);
+        return row;
+      },
     });
   }
 
   // ================= FETCH & RENDER: DASHBOARD =================
-  async function fetchDashboard(silent) {
-    if (!silent && !state.dashboard) {
+  function fetchDashboard(silent, force) {
+    if (!force && state.inFlight.dashboard) return state.inFlight.dashboard;
+    if (!force && state.hasLoadedDashboard && isCacheFresh('dashboard', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.dashboard += 1);
+    var showFullLoading = !state.hasLoadedDashboard;
+    if (showFullLoading) {
       dashLoadingEl.hidden = false;
       dashContentEl.hidden = true;
+    } else if (silent) {
+      setTopbarIndicator(1);
     }
-    try {
-      var res = await window.RestoApi.get('/api/admin/dashboard');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat dashboard.')) {
-          dashLoadingEl.hidden = true;
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/admin/dashboard');
+        if (seq !== state.reqSeq.dashboard) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat dashboard.')) {
+            dashLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
+        state.dashboard = res.data || {};
+        state.hasLoadedDashboard = true;
+        state.lastFetchedAt.dashboard = Date.now();
+        dashLoadingEl.hidden = true;
+        dashContentEl.hidden = false;
+        renderDashboard();
+        updateSyncText();
+      } catch (_err) {
+        if (seq !== state.reqSeq.dashboard) return;
+        dashLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedDashboard) {
+          showError('Gangguan jaringan saat memuat dashboard.');
+        }
+      } finally {
+        if (state.inFlight.dashboard === p) state.inFlight.dashboard = null;
+        if (!showFullLoading && silent) setTopbarIndicator(-1);
       }
-      state.dashboard = res.data || {};
-      dashLoadingEl.hidden = true;
-      dashContentEl.hidden = false;
-      renderDashboard();
-      updateSyncText();
-    } catch (_err) {
-      dashLoadingEl.hidden = true;
-      showError('Gangguan jaringan saat memuat dashboard.');
-    }
+    })();
+
+    state.inFlight.dashboard = p;
+    return p;
   }
 
   function renderDashboard() {
@@ -1170,34 +1369,75 @@
   }
 
   // ================= FETCH & RENDER: REPORTS =================
-  async function fetchReport(period, silent) {
-    state.reportPeriod = period || 'daily';
+  function fetchReport(period, silent, force) {
+    var targetPeriod = period || 'daily';
+    state.reportPeriod = targetPeriod;
     reportPeriodBtns.forEach(function (btn) {
-      btn.classList.toggle('is-active', btn.getAttribute('data-report-period') === state.reportPeriod);
+      btn.classList.toggle('is-active', btn.getAttribute('data-report-period') === targetPeriod);
     });
 
-    if (!silent) {
-      reportLoadingEl.hidden = false;
-      reportContentEl.hidden = true;
-    }
-
-    try {
-      var res = await window.RestoApi.get('/api/admin/reports?period=' + encodeURIComponent(state.reportPeriod));
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat laporan penjualan.')) {
-          reportLoadingEl.hidden = true;
-        }
-        return;
-      }
-      state.reportData = res.data || {};
+    var cached = state.reportCache[targetPeriod];
+    if (cached && cached.data) {
+      state.reportData = cached.data;
+      state.hasLoadedReport = true;
       reportLoadingEl.hidden = true;
       reportContentEl.hidden = false;
       renderReport();
-      updateSyncText();
-    } catch (_err) {
-      reportLoadingEl.hidden = true;
-      showError('Gangguan jaringan saat memuat laporan.');
+      if (!force && (Date.now() - cached.fetchedAt) < TAB_FRESH_MS) {
+        return Promise.resolve();
+      }
     }
+
+    if (!force && state.inFlight.reports && state.inFlight.reportPeriod === targetPeriod) {
+      return state.inFlight.reports;
+    }
+
+    var seq = (state.reqSeq.reports += 1);
+    var showFullLoading = !state.hasLoadedReport;
+    if (showFullLoading) {
+      reportLoadingEl.hidden = false;
+      reportContentEl.hidden = true;
+    } else {
+      setTopbarIndicator(1);
+    }
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/admin/reports?period=' + encodeURIComponent(targetPeriod));
+        if (seq !== state.reqSeq.reports || targetPeriod !== state.reportPeriod) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat laporan penjualan.')) {
+            reportLoadingEl.hidden = true;
+          }
+          return;
+        }
+        var data = res.data || {};
+        state.reportCache[targetPeriod] = { data: data, fetchedAt: Date.now() };
+        state.reportData = data;
+        state.hasLoadedReport = true;
+        state.lastFetchedAt.reports = Date.now();
+        reportLoadingEl.hidden = true;
+        reportContentEl.hidden = false;
+        renderReport();
+        updateSyncText();
+      } catch (_err) {
+        if (seq !== state.reqSeq.reports || targetPeriod !== state.reportPeriod) return;
+        reportLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedReport) {
+          showError('Gangguan jaringan saat memuat laporan.');
+        }
+      } finally {
+        if (state.inFlight.reports === p) {
+          state.inFlight.reports = null;
+          state.inFlight.reportPeriod = '';
+        }
+        if (!showFullLoading) setTopbarIndicator(-1);
+      }
+    })();
+
+    state.inFlight.reports = p;
+    state.inFlight.reportPeriod = targetPeriod;
+    return p;
   }
 
   function renderReport() {
@@ -1215,26 +1455,34 @@
 
     renderMethodBars(repMethodsEl, data.payment_methods || {});
 
-    clearNode(repTopMenusEl);
     var topMenus = Array.isArray(data.top_menus) ? data.top_menus : [];
     if (topMenus.length === 0) {
-      repTopMenusEl.appendChild(createEl('p', 'empty-inline', 'Belum ada penjualan menu pada periode ini.'));
+      if (!repTopMenusEl.querySelector('.empty-inline')) {
+        clearNode(repTopMenusEl);
+        repTopMenusEl.appendChild(createEl('p', 'empty-inline', 'Belum ada penjualan menu pada periode ini.'));
+      }
     } else {
-      topMenus.forEach(function (item, idx) {
-        var row = createEl('div', 'rank-row');
-        var left = createEl('div', 'rank-left');
-        left.appendChild(createEl('span', 'rank-num', String(idx + 1)));
-        var meta = createEl('div', 'rank-meta');
-        meta.appendChild(createEl('strong', '', item.menu_name || '-'));
-        meta.appendChild(createEl('span', '', String(Number(item.qty || 0)) + ' porsi terjual'));
-        left.appendChild(meta);
-        row.appendChild(left);
-        row.appendChild(createEl('strong', '', formatRupiah(item.revenue_int || 0)));
-        repTopMenusEl.appendChild(row);
+      reconcileKeyedList(repTopMenusEl, topMenus, {
+        skipEnter: true,
+        keyFn: function (item, idx) { return String(item.menu_id || item.menu_name || idx); },
+        sigFn: function (item, idx) {
+          return JSON.stringify([idx + 1, item.menu_name || '-', Number(item.qty || 0), Number(item.revenue_int || 0)]);
+        },
+        buildFn: function (item, idx) {
+          var row = createEl('div', 'rank-row');
+          var left = createEl('div', 'rank-left');
+          left.appendChild(createEl('span', 'rank-num', String(idx + 1)));
+          var meta = createEl('div', 'rank-meta');
+          meta.appendChild(createEl('strong', '', item.menu_name || '-'));
+          meta.appendChild(createEl('span', '', String(Number(item.qty || 0)) + ' porsi terjual'));
+          left.appendChild(meta);
+          row.appendChild(left);
+          row.appendChild(createEl('strong', '', formatRupiah(item.revenue_int || 0)));
+          return row;
+        },
       });
     }
 
-    clearNode(repTrxBodyEl);
     var transactions = Array.isArray(data.transactions) ? data.transactions : [];
     if (transactions.length === 0) {
       repTrxEmptyEl.hidden = false;
@@ -1242,16 +1490,23 @@
     } else {
       repTrxEmptyEl.hidden = true;
       repTrxWrapEl.hidden = false;
-      transactions.forEach(function (t) {
-        var tr = document.createElement('tr');
-        tr.appendChild(createEl('td', 'ocr', t.trx_no || '-'));
-        tr.appendChild(createEl('td', 'ocr', t.order_no || '-'));
-        var mTd = document.createElement('td');
-        mTd.appendChild(createEl('span', 'pill pill-cyan', t.method || '-'));
-        tr.appendChild(mTd);
-        tr.appendChild(createEl('td', '', formatDateTime(t.confirmed_at)));
-        tr.appendChild(createEl('td', 'text-right', formatRupiah(t.total_int || 0)));
-        repTrxBodyEl.appendChild(tr);
+      reconcileKeyedList(repTrxBodyEl, transactions, {
+        skipEnter: true,
+        keyFn: function (t, idx) { return String(t.trx_no || t.order_no || idx); },
+        sigFn: function (t) {
+          return JSON.stringify([t.trx_no || '-', t.order_no || '-', t.method || '-', t.confirmed_at || '', Number(t.total_int || 0)]);
+        },
+        buildFn: function (t) {
+          var tr = document.createElement('tr');
+          tr.appendChild(createEl('td', 'ocr', t.trx_no || '-'));
+          tr.appendChild(createEl('td', 'ocr', t.order_no || '-'));
+          var mTd = document.createElement('td');
+          mTd.appendChild(createEl('span', 'pill pill-cyan', t.method || '-'));
+          tr.appendChild(mTd);
+          tr.appendChild(createEl('td', '', formatDateTime(t.confirmed_at)));
+          tr.appendChild(createEl('td', 'text-right', formatRupiah(t.total_int || 0)));
+          return tr;
+        },
       });
     }
 
@@ -1264,38 +1519,61 @@
   }
 
   // ================= FETCH & RENDER: CATALOG =================
-  async function fetchCatalog(silent) {
-    if (!silent && !state.hasLoadedCatalog) {
+  function fetchCatalog(silent, force) {
+    if (!force && state.inFlight.catalog) return state.inFlight.catalog;
+    if (!force && state.hasLoadedCatalog && isCacheFresh('catalog', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.catalog += 1);
+    var showFullLoading = !state.hasLoadedCatalog;
+    if (showFullLoading) {
       menusLoadingEl.hidden = false;
       menusEmptyEl.hidden = true;
+    } else if (silent) {
+      setTopbarIndicator(1);
     }
-    try {
-      var res = await window.RestoApi.get('/api/admin/catalog');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat katalog menu.')) {
-          menusLoadingEl.hidden = true;
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/admin/catalog');
+        if (seq !== state.reqSeq.catalog) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat katalog menu.')) {
+            menusLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
+        var data = res.data || {};
+        state.catalog = {
+          categories: Array.isArray(data.categories) ? data.categories : [],
+          menus: Array.isArray(data.menus) ? data.menus : [],
+          spice_levels: Array.isArray(data.spice_levels) ? data.spice_levels : [],
+          addons: Array.isArray(data.addons) ? data.addons : [],
+        };
+        state.hasLoadedCatalog = true;
+        state.lastFetchedAt.catalog = Date.now();
+        menusLoadingEl.hidden = true;
+        renderMenuCategoryChips();
+        renderMenus();
+        renderCategories();
+        renderSpiceLevels();
+        renderAddons();
+        updateSyncText();
+      } catch (_err) {
+        if (seq !== state.reqSeq.catalog) return;
+        menusLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedCatalog) {
+          showError('Gangguan jaringan saat memuat katalog.');
+        }
+      } finally {
+        if (state.inFlight.catalog === p) state.inFlight.catalog = null;
+        if (!showFullLoading && silent) setTopbarIndicator(-1);
       }
-      var data = res.data || {};
-      state.catalog = {
-        categories: Array.isArray(data.categories) ? data.categories : [],
-        menus: Array.isArray(data.menus) ? data.menus : [],
-        spice_levels: Array.isArray(data.spice_levels) ? data.spice_levels : [],
-        addons: Array.isArray(data.addons) ? data.addons : [],
-      };
-      state.hasLoadedCatalog = true;
-      menusLoadingEl.hidden = true;
-      renderMenuCategoryChips();
-      renderMenus();
-      renderCategories();
-      renderSpiceLevels();
-      renderAddons();
-      updateSyncText();
-    } catch (_err) {
-      menusLoadingEl.hidden = true;
-      showError('Gangguan jaringan saat memuat katalog.');
-    }
+    })();
+
+    state.inFlight.catalog = p;
+    return p;
   }
 
   function categoryNameById(id) {
@@ -1304,31 +1582,32 @@
   }
 
   function renderMenuCategoryChips() {
-    clearNode(menuCatChipsEl);
-    var allBtn = createEl('button', state.menuCategoryFilter === '' ? 'chip-btn is-active' : 'chip-btn', 'Semua');
-    allBtn.type = 'button';
-    allBtn.addEventListener('click', function () {
-      state.menuCategoryFilter = '';
-      renderMenuCategoryChips();
-      renderMenus();
-    });
-    menuCatChipsEl.appendChild(allBtn);
-
-    state.catalog.categories.forEach(function (cat) {
-      var cid = String(cat.id);
-      var btn = createEl('button', state.menuCategoryFilter === cid ? 'chip-btn is-active' : 'chip-btn', cat.name || '-');
-      btn.type = 'button';
-      btn.addEventListener('click', function () {
-        state.menuCategoryFilter = cid;
-        renderMenuCategoryChips();
-        renderMenus();
-      });
-      menuCatChipsEl.appendChild(btn);
+    var chips = [{ id: '', name: 'Semua' }].concat(state.catalog.categories.map(function (cat) {
+      return { id: String(cat.id), name: cat.name || '-' };
+    }));
+    reconcileKeyedList(menuCatChipsEl, chips, {
+      skipEnter: true,
+      keyFn: function (c) { return c.id === '' ? '__all__' : c.id; },
+      sigFn: function (c) { return c.id + '|' + c.name + '|' + (state.menuCategoryFilter === c.id ? '1' : '0'); },
+      buildFn: function (c) {
+        var btn = createEl('button', state.menuCategoryFilter === c.id ? 'chip-btn is-active' : 'chip-btn', c.name);
+        btn.type = 'button';
+        btn.addEventListener('click', function () {
+          state.menuCategoryFilter = c.id;
+          renderMenuCategoryChips();
+          renderMenus();
+        });
+        return btn;
+      },
+      updateFn: function (btn, c) {
+        btn.textContent = c.name;
+        btn.classList.toggle('is-active', state.menuCategoryFilter === c.id);
+        return true;
+      },
     });
   }
 
   function renderMenus() {
-    clearNode(menusGridEl);
     var isList = setGridModeClass(menusGridEl, 'menus');
     var q = state.menuSearch.trim().toLowerCase();
     var filtered = state.catalog.menus.filter(function (m) {
@@ -1337,121 +1616,132 @@
       return (String(m.name || '') + ' ' + String(m.description || '') + ' ' + categoryNameById(m.category_id)).toLowerCase().indexOf(q) !== -1;
     });
 
-    if (filtered.length === 0) {
-      menusEmptyEl.hidden = false;
-      return;
-    }
-    menusEmptyEl.hidden = true;
+    menusEmptyEl.hidden = filtered.length !== 0;
 
-    filtered.forEach(function (menu) {
-      var menuTitle = String(menu.name || '-');
-      var catName = categoryNameById(menu.category_id);
-      var isActive = Boolean(menu.is_active);
-      var hasPhoto = isSafeImageUrl(menu.image_path);
+    reconcileKeyedList(menusGridEl, filtered, {
+      enterClass: 'is-entering',
+      keyFn: function (menu) { return String(menu.id); },
+      sigFn: function (menu) {
+        return JSON.stringify([
+          isList ? 'list' : 'card',
+          menu.name || '-',
+          Number(menu.category_id || 0),
+          categoryNameById(menu.category_id),
+          Number(menu.price_int || 0),
+          menu.description || '',
+          Boolean(menu.is_active),
+          menu.image_path || '',
+        ]);
+      },
+      buildFn: function (menu) {
+        var menuTitle = String(menu.name || '-');
+        var catName = categoryNameById(menu.category_id);
+        var isActive = Boolean(menu.is_active);
+        var hasPhoto = isSafeImageUrl(menu.image_path);
 
-      var confirmDelete = function () {
-        openConfirmDialog(
-          'Hapus Menu?',
-          'Menu "' + (menu.name || '') + '" akan dihapus dari katalog.',
-          'Hapus Menu',
-          async function () {
-            var res = await window.RestoApi.request('/api/admin/menus/' + menu.id, { method: 'DELETE' });
-            if (!res.ok) return res;
-            showToast('Menu berhasil dihapus.');
-            await fetchCatalog(true);
-            return res;
+        var confirmDelete = function () {
+          openConfirmDialog(
+            'Hapus Menu?',
+            'Menu "' + (menu.name || '') + '" akan dihapus dari katalog.',
+            'Hapus Menu',
+            async function () {
+              var res = await window.RestoApi.request('/api/admin/menus/' + menu.id, { method: 'DELETE' });
+              if (!res.ok) return res;
+              showToast('Menu berhasil dihapus.');
+              await fetchCatalog(true, true);
+              return res;
+            }
+          );
+        };
+
+        if (isList) {
+          var row = createEl('article', 'admin-list-row');
+          if (hasPhoto) {
+            var lImg = document.createElement('img');
+            lImg.className = 'admin-list-thumb';
+            lImg.src = menu.image_path.trim();
+            lImg.alt = 'Foto ' + menuTitle;
+            lImg.loading = 'lazy';
+            row.appendChild(lImg);
+          } else {
+            var lPh = createEl('div', 'admin-list-thumb-empty');
+            lPh.appendChild(createIcon(ICONS.image, 'icon-sm'));
+            row.appendChild(lPh);
           }
-        );
-      };
 
-      if (isList) {
-        var row = createEl('article', 'admin-list-row');
-        if (hasPhoto) {
-          var lImg = document.createElement('img');
-          lImg.className = 'admin-list-thumb';
-          lImg.src = menu.image_path.trim();
-          lImg.alt = 'Foto ' + menuTitle;
-          lImg.loading = 'lazy';
-          row.appendChild(lImg);
-        } else {
-          var lPh = createEl('div', 'admin-list-thumb-empty');
-          lPh.appendChild(createIcon(ICONS.image, 'icon-sm'));
-          row.appendChild(lPh);
+          var info = createEl('div', 'admin-list-info');
+          info.appendChild(createEl('h3', 'admin-list-title', menuTitle));
+          info.appendChild(createEl('span', 'admin-list-sub', catName + (menu.description ? ' · ' + menu.description : '')));
+          row.appendChild(info);
+
+          var meta = createEl('div', 'admin-list-meta');
+          meta.appendChild(createEl('span', 'admin-list-price', formatRupiah(menu.price_int || 0)));
+          meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+          row.appendChild(meta);
+
+          var lActions = createEl('div', 'admin-list-actions');
+          var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+          lEdit.type = 'button';
+          lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+          lEdit.appendChild(createEl('span', '', 'Edit'));
+          lEdit.addEventListener('click', function () { openMenuForm(menu); });
+          lActions.appendChild(lEdit);
+
+          var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+          lToggle.type = 'button';
+          lToggle.addEventListener('click', function () { toggleMenuActive(menu); });
+          lActions.appendChild(lToggle);
+
+          var lDel = createEl('button', 'btn btn-danger btn-sm');
+          lDel.type = 'button';
+          lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
+          lDel.appendChild(createEl('span', '', 'Hapus'));
+          lDel.addEventListener('click', confirmDelete);
+          lActions.appendChild(lDel);
+
+          row.appendChild(lActions);
+          return row;
         }
 
-        var info = createEl('div', 'admin-list-info');
-        info.appendChild(createEl('h3', 'admin-list-title', menuTitle));
-        info.appendChild(createEl('span', 'admin-list-sub', catName + (menu.description ? ' · ' + menu.description : '')));
-        row.appendChild(info);
+        var artType = classifyMenuArt(menu);
+        var wrap = createEl('div', 'rw');
+        var card = createEl('article', 'rk menu ' + (hasPhoto ? 'rk-bg-mi' : rkBgClassForArt(artType)));
 
-        var meta = createEl('div', 'admin-list-meta');
-        meta.appendChild(createEl('span', 'admin-list-price', formatRupiah(menu.price_int || 0)));
-        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
-        row.appendChild(meta);
+        if (hasPhoto) {
+          var img = document.createElement('img');
+          img.className = 'rk-af';
+          img.src = menu.image_path.trim();
+          img.alt = 'Foto ' + menuTitle;
+          img.loading = 'lazy';
+          card.appendChild(img);
+          card.appendChild(createEl('div', 'rk-fade'));
+        } else {
+          card.appendChild(buildRkArtwork(artType, 'Ilustrasi ' + menuTitle));
+        }
 
-        var lActions = createEl('div', 'admin-list-actions');
-        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
-        lEdit.type = 'button';
-        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-        lEdit.appendChild(createEl('span', '', 'Edit'));
-        lEdit.addEventListener('click', function () { openMenuForm(menu); });
-        lActions.appendChild(lEdit);
+        card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+        card.appendChild(buildRkEditBtn('Edit ' + menuTitle, function () { openMenuForm(menu); }));
 
-        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
-        lToggle.type = 'button';
-        lToggle.addEventListener('click', function () { toggleMenuActive(menu); });
-        lActions.appendChild(lToggle);
+        var bd = createEl('div', 'rk-bd');
+        bd.appendChild(createEl('p', 'rk-lab', catName));
+        var hd = createEl('div', 'rk-hd');
+        hd.appendChild(createEl('h3', '', menuTitle));
+        bd.appendChild(hd);
+        bd.appendChild(createEl('div', 'rk-pr', formatRupiah(menu.price_int || 0)));
+        if (menu.description) {
+          bd.appendChild(createEl('div', 'rk-ds', menu.description));
+        }
+        bd.appendChild(createEl('hr', 'rk-hr'));
 
-        var lDel = createEl('button', 'btn btn-danger btn-sm');
-        lDel.type = 'button';
-        lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
-        lDel.appendChild(createEl('span', '', 'Hapus'));
-        lDel.addEventListener('click', confirmDelete);
-        lActions.appendChild(lDel);
+        var acRow = createEl('div', 'rk-ac-row');
+        acRow.appendChild(buildRkToggleBtn(isActive, menuTitle, function () { toggleMenuActive(menu); }, false));
+        acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + menuTitle, confirmDelete));
+        bd.appendChild(acRow);
 
-        row.appendChild(lActions);
-        menusGridEl.appendChild(row);
-        return;
-      }
-
-      var artType = classifyMenuArt(menu);
-      var wrap = createEl('div', 'rw');
-      var card = createEl('article', 'rk menu ' + (hasPhoto ? 'rk-bg-mi' : rkBgClassForArt(artType)));
-
-      if (hasPhoto) {
-        var img = document.createElement('img');
-        img.className = 'rk-af';
-        img.src = menu.image_path.trim();
-        img.alt = 'Foto ' + menuTitle;
-        img.loading = 'lazy';
-        card.appendChild(img);
-        card.appendChild(createEl('div', 'rk-fade'));
-      } else {
-        card.appendChild(buildRkArtwork(artType, 'Ilustrasi ' + menuTitle));
-      }
-
-      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(buildRkEditBtn('Edit ' + menuTitle, function () { openMenuForm(menu); }));
-
-      var bd = createEl('div', 'rk-bd');
-      bd.appendChild(createEl('p', 'rk-lab', catName));
-      var hd = createEl('div', 'rk-hd');
-      hd.appendChild(createEl('h3', '', menuTitle));
-      bd.appendChild(hd);
-      bd.appendChild(createEl('div', 'rk-pr', formatRupiah(menu.price_int || 0)));
-      if (menu.description) {
-        bd.appendChild(createEl('div', 'rk-ds', menu.description));
-      }
-      bd.appendChild(createEl('hr', 'rk-hr'));
-
-      var acRow = createEl('div', 'rk-ac-row');
-      acRow.appendChild(buildRkToggleBtn(isActive, menuTitle, function () { toggleMenuActive(menu); }, false));
-      acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + menuTitle, confirmDelete));
-      bd.appendChild(acRow);
-
-      card.appendChild(bd);
-      wrap.appendChild(card);
-      menusGridEl.appendChild(wrap);
+        card.appendChild(bd);
+        wrap.appendChild(card);
+        return wrap;
+      },
     });
   }
 
@@ -1567,7 +1857,7 @@
         var res = await postFormData(url, fd, false);
         if (res.ok) {
           showToast(isEdit ? 'Menu berhasil diperbarui.' : 'Menu baru berhasil ditambahkan.');
-          await fetchCatalog(true);
+          await fetchCatalog(true, true);
         }
         return res;
       }
@@ -1588,7 +1878,7 @@
         return;
       }
       showToast('Status menu "' + (menu.name || '') + '" diperbarui.');
-      await fetchCatalog(true);
+      await fetchCatalog(true, true);
     } catch (_err) {
       showError('Gangguan jaringan saat mengubah status menu.');
     }
@@ -1606,100 +1896,102 @@
         return;
       }
       showToast('Status kategori "' + (cat.name || '') + '" diperbarui.');
-      await fetchCatalog(true);
+      await fetchCatalog(true, true);
     } catch (_err) {
       showError('Gangguan jaringan saat mengubah status kategori.');
     }
   }
 
   function renderCategories() {
-    clearNode(categoriesGridEl);
     var isList = setGridModeClass(categoriesGridEl, 'categories');
-    if (state.catalog.categories.length === 0) {
-      categoriesEmptyEl.hidden = false;
-      return;
-    }
-    categoriesEmptyEl.hidden = true;
+    categoriesEmptyEl.hidden = state.catalog.categories.length !== 0;
 
-    state.catalog.categories.forEach(function (cat) {
-      var title = String(cat.name || '-');
-      var isActive = Boolean(cat.is_active);
-      var menuCount = state.catalog.menus.filter(function (m) { return Number(m.category_id) === Number(cat.id); }).length;
-      var confirmDelete = function () {
-        openConfirmDialog(
-          'Hapus Kategori?',
-          'Kategori "' + (cat.name || '') + '" akan dihapus jika tidak sedang dipakai menu.',
-          'Hapus',
-          async function () {
-            var res = await window.RestoApi.request('/api/admin/categories/' + cat.id, { method: 'DELETE' });
-            if (!res.ok) return res;
-            showToast('Kategori berhasil dihapus.');
-            await fetchCatalog(true);
-            return res;
-          }
-        );
-      };
+    reconcileKeyedList(categoriesGridEl, state.catalog.categories, {
+      enterClass: 'is-entering',
+      keyFn: function (cat) { return String(cat.id); },
+      sigFn: function (cat) {
+        var menuCount = state.catalog.menus.filter(function (m) { return Number(m.category_id) === Number(cat.id); }).length;
+        return JSON.stringify([isList ? 'list' : 'card', cat.name || '-', Number(cat.sort_order || 0), Boolean(cat.is_active), menuCount]);
+      },
+      buildFn: function (cat) {
+        var title = String(cat.name || '-');
+        var isActive = Boolean(cat.is_active);
+        var menuCount = state.catalog.menus.filter(function (m) { return Number(m.category_id) === Number(cat.id); }).length;
+        var confirmDelete = function () {
+          openConfirmDialog(
+            'Hapus Kategori?',
+            'Kategori "' + (cat.name || '') + '" akan dihapus jika tidak sedang dipakai menu.',
+            'Hapus',
+            async function () {
+              var res = await window.RestoApi.request('/api/admin/categories/' + cat.id, { method: 'DELETE' });
+              if (!res.ok) return res;
+              showToast('Kategori berhasil dihapus.');
+              await fetchCatalog(true, true);
+              return res;
+            }
+          );
+        };
 
-      if (isList) {
-        var row = createEl('article', 'admin-list-row');
-        var info = createEl('div', 'admin-list-info');
-        info.appendChild(createEl('h3', 'admin-list-title', title));
-        info.appendChild(createEl('span', 'admin-list-sub', 'Urutan: ' + String(cat.sort_order || 0) + ' · ' + menuCount + ' menu'));
-        row.appendChild(info);
+        if (isList) {
+          var row = createEl('article', 'admin-list-row');
+          var info = createEl('div', 'admin-list-info');
+          info.appendChild(createEl('h3', 'admin-list-title', title));
+          info.appendChild(createEl('span', 'admin-list-sub', 'Urutan: ' + String(cat.sort_order || 0) + ' · ' + menuCount + ' menu'));
+          row.appendChild(info);
 
-        var meta = createEl('div', 'admin-list-meta');
-        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
-        row.appendChild(meta);
+          var meta = createEl('div', 'admin-list-meta');
+          meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+          row.appendChild(meta);
 
-        var lActions = createEl('div', 'admin-list-actions');
-        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
-        lEdit.type = 'button';
-        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-        lEdit.appendChild(createEl('span', '', 'Edit'));
-        lEdit.addEventListener('click', function () { openCategoryForm(cat); });
-        lActions.appendChild(lEdit);
+          var lActions = createEl('div', 'admin-list-actions');
+          var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+          lEdit.type = 'button';
+          lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+          lEdit.appendChild(createEl('span', '', 'Edit'));
+          lEdit.addEventListener('click', function () { openCategoryForm(cat); });
+          lActions.appendChild(lEdit);
 
-        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
-        lToggle.type = 'button';
-        lToggle.addEventListener('click', function () { toggleCategoryActive(cat); });
-        lActions.appendChild(lToggle);
+          var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+          lToggle.type = 'button';
+          lToggle.addEventListener('click', function () { toggleCategoryActive(cat); });
+          lActions.appendChild(lToggle);
 
-        var lDel = createEl('button', 'btn btn-danger btn-sm');
-        lDel.type = 'button';
-        lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
-        lDel.appendChild(createEl('span', '', 'Hapus'));
-        lDel.addEventListener('click', confirmDelete);
-        lActions.appendChild(lDel);
+          var lDel = createEl('button', 'btn btn-danger btn-sm');
+          lDel.type = 'button';
+          lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
+          lDel.appendChild(createEl('span', '', 'Hapus'));
+          lDel.addEventListener('click', confirmDelete);
+          lActions.appendChild(lDel);
 
-        row.appendChild(lActions);
-        categoriesGridEl.appendChild(row);
-        return;
-      }
+          row.appendChild(lActions);
+          return row;
+        }
 
-      var artType = classifyCategoryArt(cat);
-      var wrap = createEl('div', 'rw');
-      var card = createEl('article', 'rk menu ' + rkBgClassForArt(artType));
-      card.appendChild(buildRkArtwork(artType, 'Ilustrasi kategori ' + title));
-      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(buildRkEditBtn('Edit ' + title, function () { openCategoryForm(cat); }));
+        var artType = classifyCategoryArt(cat);
+        var wrap = createEl('div', 'rw');
+        var card = createEl('article', 'rk menu ' + rkBgClassForArt(artType));
+        card.appendChild(buildRkArtwork(artType, 'Ilustrasi kategori ' + title));
+        card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+        card.appendChild(buildRkEditBtn('Edit ' + title, function () { openCategoryForm(cat); }));
 
-      var bd = createEl('div', 'rk-bd');
-      bd.appendChild(createEl('p', 'rk-lab', 'Kategori'));
-      var hd = createEl('div', 'rk-hd');
-      hd.appendChild(createEl('h3', '', title));
-      hd.appendChild(createEl('div', 'rk-pr', String(menuCount) + ' menu'));
-      bd.appendChild(hd);
-      bd.appendChild(createEl('div', 'rk-ds', 'Urutan tampil: ' + String(cat.sort_order || 0)));
-      bd.appendChild(createEl('hr', 'rk-hr'));
+        var bd = createEl('div', 'rk-bd');
+        bd.appendChild(createEl('p', 'rk-lab', 'Kategori'));
+        var hd = createEl('div', 'rk-hd');
+        hd.appendChild(createEl('h3', '', title));
+        hd.appendChild(createEl('div', 'rk-pr', String(menuCount) + ' menu'));
+        bd.appendChild(hd);
+        bd.appendChild(createEl('div', 'rk-ds', 'Urutan tampil: ' + String(cat.sort_order || 0)));
+        bd.appendChild(createEl('hr', 'rk-hr'));
 
-      var acRow = createEl('div', 'rk-ac-row');
-      acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleCategoryActive(cat); }, false));
-      acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + title, confirmDelete));
-      bd.appendChild(acRow);
+        var acRow = createEl('div', 'rk-ac-row');
+        acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleCategoryActive(cat); }, false));
+        acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + title, confirmDelete));
+        bd.appendChild(acRow);
 
-      card.appendChild(bd);
-      wrap.appendChild(card);
-      categoriesGridEl.appendChild(wrap);
+        card.appendChild(bd);
+        wrap.appendChild(card);
+        return wrap;
+      },
     });
   }
 
@@ -1735,7 +2027,7 @@
         });
         if (res.ok) {
           showToast(isEdit ? 'Kategori diperbarui.' : 'Kategori ditambahkan.');
-          await fetchCatalog(true);
+          await fetchCatalog(true, true);
         }
         return res;
       }
@@ -1755,78 +2047,79 @@
         return;
       }
       showToast('Status level pedas "' + (sp.name || '') + '" diperbarui.');
-      await fetchCatalog(true);
+      await fetchCatalog(true, true);
     } catch (_err) {
       showError('Gangguan jaringan saat mengubah status level pedas.');
     }
   }
 
   function renderSpiceLevels() {
-    clearNode(spiceGridEl);
     var isList = setGridModeClass(spiceGridEl, 'spice');
-    if (state.catalog.spice_levels.length === 0) {
-      spiceEmptyEl.hidden = false;
-      return;
-    }
-    spiceEmptyEl.hidden = true;
+    spiceEmptyEl.hidden = state.catalog.spice_levels.length !== 0;
 
-    state.catalog.spice_levels.forEach(function (sp, idx) {
-      var title = String(sp.name || '-');
-      var isActive = Boolean(sp.is_active);
-      var extraText = '+ ' + formatRupiah(sp.extra_price_int || 0);
+    reconcileKeyedList(spiceGridEl, state.catalog.spice_levels, {
+      enterClass: 'is-entering',
+      keyFn: function (sp) { return String(sp.id); },
+      sigFn: function (sp, idx) {
+        return JSON.stringify([isList ? 'list' : 'card', sp.name || '-', Number(sp.extra_price_int || 0), Number(sp.sort_order || 0), Boolean(sp.is_active), idx]);
+      },
+      buildFn: function (sp, idx) {
+        var title = String(sp.name || '-');
+        var isActive = Boolean(sp.is_active);
+        var extraText = '+ ' + formatRupiah(sp.extra_price_int || 0);
 
-      if (isList) {
-        var row = createEl('article', 'admin-list-row');
-        var info = createEl('div', 'admin-list-info');
-        info.appendChild(createEl('h3', 'admin-list-title', title));
-        info.appendChild(createEl('span', 'admin-list-sub', 'Urutan: ' + String(sp.sort_order || 0)));
-        row.appendChild(info);
+        if (isList) {
+          var row = createEl('article', 'admin-list-row');
+          var info = createEl('div', 'admin-list-info');
+          info.appendChild(createEl('h3', 'admin-list-title', title));
+          info.appendChild(createEl('span', 'admin-list-sub', 'Urutan: ' + String(sp.sort_order || 0)));
+          row.appendChild(info);
 
-        var meta = createEl('div', 'admin-list-meta');
-        meta.appendChild(createEl('span', 'admin-list-price', extraText));
-        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
-        row.appendChild(meta);
+          var meta = createEl('div', 'admin-list-meta');
+          meta.appendChild(createEl('span', 'admin-list-price', extraText));
+          meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+          row.appendChild(meta);
 
-        var lActions = createEl('div', 'admin-list-actions');
-        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
-        lEdit.type = 'button';
-        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-        lEdit.appendChild(createEl('span', '', 'Edit'));
-        lEdit.addEventListener('click', function () { openSpiceForm(sp); });
-        lActions.appendChild(lEdit);
+          var lActions = createEl('div', 'admin-list-actions');
+          var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+          lEdit.type = 'button';
+          lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+          lEdit.appendChild(createEl('span', '', 'Edit'));
+          lEdit.addEventListener('click', function () { openSpiceForm(sp); });
+          lActions.appendChild(lEdit);
 
-        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
-        lToggle.type = 'button';
-        lToggle.addEventListener('click', function () { toggleSpiceActive(sp); });
-        lActions.appendChild(lToggle);
+          var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+          lToggle.type = 'button';
+          lToggle.addEventListener('click', function () { toggleSpiceActive(sp); });
+          lActions.appendChild(lToggle);
 
-        row.appendChild(lActions);
-        spiceGridEl.appendChild(row);
-        return;
-      }
+          row.appendChild(lActions);
+          return row;
+        }
 
-      var wrap = createEl('div', 'rw');
-      var card = createEl('article', 'rk menu ' + spiceBgClass(sp, idx));
-      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(buildRkEditBtn('Edit ' + title, function () { openSpiceForm(sp); }));
-      card.appendChild(buildRkFlameRow(sp, idx));
+        var wrap = createEl('div', 'rw');
+        var card = createEl('article', 'rk menu ' + spiceBgClass(sp, idx));
+        card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+        card.appendChild(buildRkEditBtn('Edit ' + title, function () { openSpiceForm(sp); }));
+        card.appendChild(buildRkFlameRow(sp, idx));
 
-      var bd = createEl('div', 'rk-bd');
-      bd.appendChild(createEl('p', 'rk-lab', 'Level pedas'));
-      var hd = createEl('div', 'rk-hd');
-      hd.appendChild(createEl('h3', '', title));
-      bd.appendChild(hd);
-      bd.appendChild(createEl('div', 'rk-pr', extraText));
-      bd.appendChild(createEl('div', 'rk-ds', 'Urutan tampil: ' + String(sp.sort_order || 0)));
-      bd.appendChild(createEl('hr', 'rk-hr'));
+        var bd = createEl('div', 'rk-bd');
+        bd.appendChild(createEl('p', 'rk-lab', 'Level pedas'));
+        var hd = createEl('div', 'rk-hd');
+        hd.appendChild(createEl('h3', '', title));
+        bd.appendChild(hd);
+        bd.appendChild(createEl('div', 'rk-pr', extraText));
+        bd.appendChild(createEl('div', 'rk-ds', 'Urutan tampil: ' + String(sp.sort_order || 0)));
+        bd.appendChild(createEl('hr', 'rk-hr'));
 
-      var acRow = createEl('div', 'rk-ac-row');
-      acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleSpiceActive(sp); }, false));
-      bd.appendChild(acRow);
+        var acRow = createEl('div', 'rk-ac-row');
+        acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleSpiceActive(sp); }, false));
+        bd.appendChild(acRow);
 
-      card.appendChild(bd);
-      wrap.appendChild(card);
-      spiceGridEl.appendChild(wrap);
+        card.appendChild(bd);
+        wrap.appendChild(card);
+        return wrap;
+      },
     });
   }
 
@@ -1872,7 +2165,7 @@
         });
         if (res.ok) {
           showToast(isEdit ? 'Level pedas diperbarui.' : 'Level pedas ditambahkan.');
-          await fetchCatalog(true);
+          await fetchCatalog(true, true);
         }
         return res;
       }
@@ -1891,99 +2184,100 @@
         return;
       }
       showToast('Status add-on "' + (addon.name || '') + '" diperbarui.');
-      await fetchCatalog(true);
+      await fetchCatalog(true, true);
     } catch (_err) {
       showError('Gangguan jaringan saat mengubah status add-on.');
     }
   }
 
   function renderAddons() {
-    clearNode(addonsGridEl);
     var isList = setGridModeClass(addonsGridEl, 'addons');
-    if (state.catalog.addons.length === 0) {
-      addonsEmptyEl.hidden = false;
-      return;
-    }
-    addonsEmptyEl.hidden = true;
+    addonsEmptyEl.hidden = state.catalog.addons.length !== 0;
 
-    state.catalog.addons.forEach(function (addon) {
-      var title = String(addon.name || '-');
-      var isActive = Boolean(addon.is_active);
-      var confirmDelete = function () {
-        openConfirmDialog(
-          'Hapus Add-on?',
-          'Add-on "' + (addon.name || '') + '" akan dihapus dari katalog.',
-          'Hapus',
-          async function () {
-            var res = await window.RestoApi.request('/api/admin/addons/' + addon.id, { method: 'DELETE' });
-            if (!res.ok) return res;
-            showToast('Add-on berhasil dihapus.');
-            await fetchCatalog(true);
-            return res;
-          }
-        );
-      };
+    reconcileKeyedList(addonsGridEl, state.catalog.addons, {
+      enterClass: 'is-entering',
+      keyFn: function (addon) { return String(addon.id); },
+      sigFn: function (addon) {
+        return JSON.stringify([isList ? 'list' : 'card', addon.name || '-', Number(addon.price_int || 0), Boolean(addon.is_active)]);
+      },
+      buildFn: function (addon) {
+        var title = String(addon.name || '-');
+        var isActive = Boolean(addon.is_active);
+        var confirmDelete = function () {
+          openConfirmDialog(
+            'Hapus Add-on?',
+            'Add-on "' + (addon.name || '') + '" akan dihapus dari katalog.',
+            'Hapus',
+            async function () {
+              var res = await window.RestoApi.request('/api/admin/addons/' + addon.id, { method: 'DELETE' });
+              if (!res.ok) return res;
+              showToast('Add-on berhasil dihapus.');
+              await fetchCatalog(true, true);
+              return res;
+            }
+          );
+        };
 
-      if (isList) {
-        var row = createEl('article', 'admin-list-row');
-        var info = createEl('div', 'admin-list-info');
-        info.appendChild(createEl('h3', 'admin-list-title', title));
-        info.appendChild(createEl('span', 'admin-list-sub', 'Add-on & Topping'));
-        row.appendChild(info);
+        if (isList) {
+          var row = createEl('article', 'admin-list-row');
+          var info = createEl('div', 'admin-list-info');
+          info.appendChild(createEl('h3', 'admin-list-title', title));
+          info.appendChild(createEl('span', 'admin-list-sub', 'Add-on & Topping'));
+          row.appendChild(info);
 
-        var meta = createEl('div', 'admin-list-meta');
-        meta.appendChild(createEl('span', 'admin-list-price', formatRupiah(addon.price_int || 0)));
-        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
-        row.appendChild(meta);
+          var meta = createEl('div', 'admin-list-meta');
+          meta.appendChild(createEl('span', 'admin-list-price', formatRupiah(addon.price_int || 0)));
+          meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+          row.appendChild(meta);
 
-        var lActions = createEl('div', 'admin-list-actions');
-        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
-        lEdit.type = 'button';
-        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-        lEdit.appendChild(createEl('span', '', 'Edit'));
-        lEdit.addEventListener('click', function () { openAddonForm(addon); });
-        lActions.appendChild(lEdit);
+          var lActions = createEl('div', 'admin-list-actions');
+          var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+          lEdit.type = 'button';
+          lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+          lEdit.appendChild(createEl('span', '', 'Edit'));
+          lEdit.addEventListener('click', function () { openAddonForm(addon); });
+          lActions.appendChild(lEdit);
 
-        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
-        lToggle.type = 'button';
-        lToggle.addEventListener('click', function () { toggleAddonActive(addon); });
-        lActions.appendChild(lToggle);
+          var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+          lToggle.type = 'button';
+          lToggle.addEventListener('click', function () { toggleAddonActive(addon); });
+          lActions.appendChild(lToggle);
 
-        var lDel = createEl('button', 'btn btn-danger btn-sm');
-        lDel.type = 'button';
-        lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
-        lDel.appendChild(createEl('span', '', 'Hapus'));
-        lDel.addEventListener('click', confirmDelete);
-        lActions.appendChild(lDel);
+          var lDel = createEl('button', 'btn btn-danger btn-sm');
+          lDel.type = 'button';
+          lDel.appendChild(createIcon(ICONS.trash, 'icon-sm'));
+          lDel.appendChild(createEl('span', '', 'Hapus'));
+          lDel.addEventListener('click', confirmDelete);
+          lActions.appendChild(lDel);
 
-        row.appendChild(lActions);
-        addonsGridEl.appendChild(row);
-        return;
-      }
+          row.appendChild(lActions);
+          return row;
+        }
 
-      var artType = classifyAddonArt(addon);
-      var wrap = createEl('div', 'rw');
-      var card = createEl('article', 'rk menu ' + rkBgClassForArt(artType));
-      card.appendChild(buildRkArtwork(artType, 'Ilustrasi ' + title));
-      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(buildRkEditBtn('Edit ' + title, function () { openAddonForm(addon); }));
+        var artType = classifyAddonArt(addon);
+        var wrap = createEl('div', 'rw');
+        var card = createEl('article', 'rk menu ' + rkBgClassForArt(artType));
+        card.appendChild(buildRkArtwork(artType, 'Ilustrasi ' + title));
+        card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+        card.appendChild(buildRkEditBtn('Edit ' + title, function () { openAddonForm(addon); }));
 
-      var bd = createEl('div', 'rk-bd');
-      bd.appendChild(createEl('p', 'rk-lab', 'Add-on'));
-      var hd = createEl('div', 'rk-hd');
-      hd.appendChild(createEl('h3', '', title));
-      bd.appendChild(hd);
-      bd.appendChild(createEl('div', 'rk-pr', formatRupiah(addon.price_int || 0)));
-      bd.appendChild(createEl('hr', 'rk-hr'));
+        var bd = createEl('div', 'rk-bd');
+        bd.appendChild(createEl('p', 'rk-lab', 'Add-on'));
+        var hd = createEl('div', 'rk-hd');
+        hd.appendChild(createEl('h3', '', title));
+        bd.appendChild(hd);
+        bd.appendChild(createEl('div', 'rk-pr', formatRupiah(addon.price_int || 0)));
+        bd.appendChild(createEl('hr', 'rk-hr'));
 
-      var acRow = createEl('div', 'rk-ac-row');
-      acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleAddonActive(addon); }, false));
-      acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + title, confirmDelete));
-      bd.appendChild(acRow);
+        var acRow = createEl('div', 'rk-ac-row');
+        acRow.appendChild(buildRkToggleBtn(isActive, title, function () { toggleAddonActive(addon); }, false));
+        acRow.appendChild(buildRkIconBtn('', ICONS.trash, 'Hapus ' + title, confirmDelete));
+        bd.appendChild(acRow);
 
-      card.appendChild(bd);
-      wrap.appendChild(card);
-      addonsGridEl.appendChild(wrap);
+        card.appendChild(bd);
+        wrap.appendChild(card);
+        return wrap;
+      },
     });
   }
 
@@ -2022,7 +2316,7 @@
         });
         if (res.ok) {
           showToast(isEdit ? 'Add-on diperbarui.' : 'Add-on ditambahkan.');
-          await fetchCatalog(true);
+          await fetchCatalog(true, true);
         }
         return res;
       }
@@ -2030,28 +2324,51 @@
   }
 
   // ================= FETCH & RENDER: TABLES & QR =================
-  async function fetchTables(silent) {
-    if (!silent && !state.hasLoadedTables) {
+  function fetchTables(silent, force) {
+    if (!force && state.inFlight.tables) return state.inFlight.tables;
+    if (!force && state.hasLoadedTables && isCacheFresh('tables', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.tables += 1);
+    var showFullLoading = !state.hasLoadedTables;
+    if (showFullLoading) {
       tablesLoadingEl.hidden = false;
       tablesEmptyEl.hidden = true;
+    } else if (silent) {
+      setTopbarIndicator(1);
     }
-    try {
-      var res = await window.RestoApi.get('/api/admin/tables');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat daftar meja.')) {
-          tablesLoadingEl.hidden = true;
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/admin/tables');
+        if (seq !== state.reqSeq.tables) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat daftar meja.')) {
+            tablesLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
+        state.tables = Array.isArray(res.data) ? res.data : [];
+        state.hasLoadedTables = true;
+        state.lastFetchedAt.tables = Date.now();
+        tablesLoadingEl.hidden = true;
+        renderTables();
+        updateSyncText();
+      } catch (_err) {
+        if (seq !== state.reqSeq.tables) return;
+        tablesLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedTables) {
+          showError('Gangguan jaringan saat memuat data meja.');
+        }
+      } finally {
+        if (state.inFlight.tables === p) state.inFlight.tables = null;
+        if (!showFullLoading && silent) setTopbarIndicator(-1);
       }
-      state.tables = Array.isArray(res.data) ? res.data : [];
-      state.hasLoadedTables = true;
-      tablesLoadingEl.hidden = true;
-      renderTables();
-      updateSyncText();
-    } catch (_err) {
-      tablesLoadingEl.hidden = true;
-      showError('Gangguan jaringan saat memuat data meja.');
-    }
+    })();
+
+    state.inFlight.tables = p;
+    return p;
   }
 
   async function toggleTableActive(tbl) {
@@ -2066,14 +2383,13 @@
         return;
       }
       showToast('Status meja "' + (tbl.table_code || '') + '" diperbarui.');
-      await fetchTables(true);
+      await fetchTables(true, true);
     } catch (_err) {
       showError('Gangguan jaringan saat mengubah status meja.');
     }
   }
 
   function renderTables() {
-    clearNode(tablesGridEl);
     var isList = setGridModeClass(tablesGridEl, 'tables');
     var q = state.tableSearch.trim().toLowerCase();
     var filtered = state.tables.filter(function (t) {
@@ -2082,138 +2398,140 @@
     });
 
     printAllQrBtn.disabled = state.tables.length === 0;
-    if (filtered.length === 0) {
-      tablesEmptyEl.hidden = false;
-      return;
-    }
-    tablesEmptyEl.hidden = true;
+    tablesEmptyEl.hidden = filtered.length !== 0;
 
-    filtered.forEach(function (tbl) {
-      var code = String(tbl.table_code || '-');
-      var tblLabel = tbl.label ? String(tbl.label) : 'Tanpa label';
-      var isSessionActive = tbl.status === 'Aktif';
-      var isActiveFlag = Boolean(tbl.is_active);
-      var statusPillCls = tbl.status === 'Tersedia' ? 'pill pill-ok' : (isSessionActive ? 'pill pill-info' : 'pill pill-off');
-      var badgeCls = tbl.status === 'Tersedia' ? 'rk-badge-ok' : (isSessionActive ? 'rk-badge-warn' : 'rk-badge-off');
+    reconcileKeyedList(tablesGridEl, filtered, {
+      enterClass: 'is-entering',
+      keyFn: function (tbl) { return String(tbl.id); },
+      sigFn: function (tbl) {
+        return JSON.stringify([isList ? 'list' : 'card', tbl.table_code || '-', tbl.label || '', tbl.status || '-', Boolean(tbl.is_active), tbl.qr_url || '']);
+      },
+      buildFn: function (tbl) {
+        var code = String(tbl.table_code || '-');
+        var tblLabel = tbl.label ? String(tbl.label) : 'Tanpa label';
+        var isSessionActive = tbl.status === 'Aktif';
+        var isActiveFlag = Boolean(tbl.is_active);
+        var statusPillCls = tbl.status === 'Tersedia' ? 'pill pill-ok' : (isSessionActive ? 'pill pill-info' : 'pill pill-off');
+        var badgeCls = tbl.status === 'Tersedia' ? 'rk-badge-ok' : (isSessionActive ? 'rk-badge-warn' : 'rk-badge-off');
 
-      var openPrint = function () {
-        openQrPrintDrawer([tbl], 'Cetak QR Meja ' + (tbl.table_code || ''));
-      };
-      var openRegen = function () {
-        openConfirmDialog(
-          'Buat Ulang Token QR?',
-          'QR lama untuk meja "' + (tbl.table_code || '') + '" tidak akan berlaku lagi setelah token baru dibuat. Pastikan Anda mencetak dan menempel QR terbaru di meja.',
-          'Buat Ulang Token',
-          async function () {
-            var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/qr-regenerate', {});
-            if (!res.ok) return res;
-            showToast('Token QR meja ' + (tbl.table_code || '') + ' berhasil diperbarui.');
-            await fetchTables(true);
-            return res;
+        var openPrint = function () {
+          openQrPrintDrawer([tbl], 'Cetak QR Meja ' + (tbl.table_code || ''));
+        };
+        var openRegen = function () {
+          openConfirmDialog(
+            'Buat Ulang Token QR?',
+            'QR lama untuk meja "' + (tbl.table_code || '') + '" tidak akan berlaku lagi setelah token baru dibuat. Pastikan Anda mencetak dan menempel QR terbaru di meja.',
+            'Buat Ulang Token',
+            async function () {
+              var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/qr-regenerate', {});
+              if (!res.ok) return res;
+              showToast('Token QR meja ' + (tbl.table_code || '') + ' berhasil diperbarui.');
+              await fetchTables(true, true);
+              return res;
+            }
+          );
+        };
+        var openCloseSession = function () {
+          openConfirmDialog(
+            'Tutup Sesi Meja?',
+            'Sesi aktif pada meja "' + (tbl.table_code || '') + '" akan ditutup dan meja dikembalikan ke Tersedia bila tidak ada tagihan belum dibayar.',
+            'Tutup Sesi',
+            async function () {
+              var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/close-session', {});
+              if (!res.ok) return res;
+              showToast('Sesi meja ' + (tbl.table_code || '') + ' berhasil ditutup.');
+              await fetchTables(true, true);
+              return res;
+            }
+          );
+        };
+
+        if (isList) {
+          var row = createEl('article', 'admin-list-row');
+          var qrMini = createEl('div', 'admin-list-qr');
+          qrMini.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
+          row.appendChild(qrMini);
+
+          var info = createEl('div', 'admin-list-info');
+          info.appendChild(createEl('h3', 'admin-list-title ocr', code));
+          info.appendChild(createEl('span', 'admin-list-sub', tblLabel + ' · ' + (tbl.qr_url || '-')));
+          row.appendChild(info);
+
+          var meta = createEl('div', 'admin-list-meta');
+          meta.appendChild(createEl('span', statusPillCls, String(tbl.status || '-')));
+          row.appendChild(meta);
+
+          var lActions = createEl('div', 'admin-list-actions');
+          var lPrint = createEl('button', 'btn btn-primary btn-sm');
+          lPrint.type = 'button';
+          lPrint.appendChild(createIcon(ICONS.print, 'icon-sm'));
+          lPrint.appendChild(createEl('span', '', 'Cetak QR'));
+          lPrint.addEventListener('click', openPrint);
+          lActions.appendChild(lPrint);
+
+          var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+          lEdit.type = 'button';
+          lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+          lEdit.appendChild(createEl('span', '', 'Edit'));
+          lEdit.addEventListener('click', function () { openTableForm(tbl); });
+          lActions.appendChild(lEdit);
+
+          var lRegen = createEl('button', 'btn btn-warn btn-sm');
+          lRegen.type = 'button';
+          lRegen.appendChild(createIcon(ICONS.refresh, 'icon-sm'));
+          lRegen.appendChild(createEl('span', '', 'Buat Ulang QR'));
+          lRegen.addEventListener('click', openRegen);
+          lActions.appendChild(lRegen);
+
+          if (isSessionActive) {
+            var lClose = createEl('button', 'btn btn-danger btn-sm');
+            lClose.type = 'button';
+            lClose.appendChild(createIcon(ICONS.door, 'icon-sm'));
+            lClose.appendChild(createEl('span', '', 'Tutup Sesi'));
+            lClose.addEventListener('click', openCloseSession);
+            lActions.appendChild(lClose);
           }
-        );
-      };
-      var openCloseSession = function () {
-        openConfirmDialog(
-          'Tutup Sesi Meja?',
-          'Sesi aktif pada meja "' + (tbl.table_code || '') + '" akan ditutup dan meja dikembalikan ke Tersedia bila tidak ada tagihan belum dibayar.',
-          'Tutup Sesi',
-          async function () {
-            var res = await window.RestoApi.post('/api/admin/tables/' + tbl.id + '/close-session', {});
-            if (!res.ok) return res;
-            showToast('Sesi meja ' + (tbl.table_code || '') + ' berhasil ditutup.');
-            await fetchTables(true);
-            return res;
-          }
-        );
-      };
 
-      if (isList) {
-        var row = createEl('article', 'admin-list-row');
-        var qrMini = createEl('div', 'admin-list-qr');
-        qrMini.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
-        row.appendChild(qrMini);
-
-        var info = createEl('div', 'admin-list-info');
-        info.appendChild(createEl('h3', 'admin-list-title ocr', code));
-        info.appendChild(createEl('span', 'admin-list-sub', tblLabel + ' · ' + (tbl.qr_url || '-')));
-        row.appendChild(info);
-
-        var meta = createEl('div', 'admin-list-meta');
-        meta.appendChild(createEl('span', statusPillCls, String(tbl.status || '-')));
-        row.appendChild(meta);
-
-        var lActions = createEl('div', 'admin-list-actions');
-        var lPrint = createEl('button', 'btn btn-primary btn-sm');
-        lPrint.type = 'button';
-        lPrint.appendChild(createIcon(ICONS.print, 'icon-sm'));
-        lPrint.appendChild(createEl('span', '', 'Cetak QR'));
-        lPrint.addEventListener('click', openPrint);
-        lActions.appendChild(lPrint);
-
-        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
-        lEdit.type = 'button';
-        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-        lEdit.appendChild(createEl('span', '', 'Edit'));
-        lEdit.addEventListener('click', function () { openTableForm(tbl); });
-        lActions.appendChild(lEdit);
-
-        var lRegen = createEl('button', 'btn btn-warn btn-sm');
-        lRegen.type = 'button';
-        lRegen.appendChild(createIcon(ICONS.refresh, 'icon-sm'));
-        lRegen.appendChild(createEl('span', '', 'Buat Ulang QR'));
-        lRegen.addEventListener('click', openRegen);
-        lActions.appendChild(lRegen);
-
-        if (isSessionActive) {
-          var lClose = createEl('button', 'btn btn-danger btn-sm');
-          lClose.type = 'button';
-          lClose.appendChild(createIcon(ICONS.door, 'icon-sm'));
-          lClose.appendChild(createEl('span', '', 'Tutup Sesi'));
-          lClose.addEventListener('click', openCloseSession);
-          lActions.appendChild(lClose);
+          row.appendChild(lActions);
+          return row;
         }
 
-        row.appendChild(lActions);
-        tablesGridEl.appendChild(row);
-        return;
-      }
+        var wrap = createEl('div', 'rw');
+        var card = createEl('article', 'rk menu rk-meja rk-bg-table');
+        card.appendChild(buildRkBadge(badgeCls, String(tbl.status || '-')));
+        card.appendChild(buildRkEditBtn('Edit Meja ' + code, function () { openTableForm(tbl); }));
 
-      var wrap = createEl('div', 'rw');
-      var card = createEl('article', 'rk menu rk-meja rk-bg-table');
-      card.appendChild(buildRkBadge(badgeCls, String(tbl.status || '-')));
-      card.appendChild(buildRkEditBtn('Edit Meja ' + code, function () { openTableForm(tbl); }));
+        var qrBox = createEl('div', 'rk-mid rk-qr');
+        qrBox.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
+        card.appendChild(qrBox);
 
-      var qrBox = createEl('div', 'rk-mid rk-qr');
-      qrBox.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
-      card.appendChild(qrBox);
+        var bd = createEl('div', 'rk-bd');
+        var hd = createEl('div', 'rk-hd');
+        hd.appendChild(createEl('h3', 'ocr', code));
+        bd.appendChild(hd);
+        bd.appendChild(createEl('div', 'rk-ds', tblLabel));
+        bd.appendChild(createEl('hr', 'rk-hr'));
 
-      var bd = createEl('div', 'rk-bd');
-      var hd = createEl('div', 'rk-hd');
-      hd.appendChild(createEl('h3', 'ocr', code));
-      bd.appendChild(hd);
-      bd.appendChild(createEl('div', 'rk-ds', tblLabel));
-      bd.appendChild(createEl('hr', 'rk-hr'));
+        var acRow = createEl('div', 'rk-ac-row');
+        acRow.appendChild(buildRkToggleBtn(isActiveFlag, 'Meja ' + code, function () { toggleTableActive(tbl); }, true));
+        var acBtns = createEl('div', 'rk-ac-btns');
+        acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.print, 'Cetak QR ' + code, openPrint));
+        acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.refresh, 'Buat Ulang QR ' + code, openRegen));
+        acRow.appendChild(acBtns);
+        bd.appendChild(acRow);
 
-      var acRow = createEl('div', 'rk-ac-row');
-      acRow.appendChild(buildRkToggleBtn(isActiveFlag, 'Meja ' + code, function () { toggleTableActive(tbl); }, true));
-      var acBtns = createEl('div', 'rk-ac-btns');
-      acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.print, 'Cetak QR ' + code, openPrint));
-      acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.refresh, 'Buat Ulang QR ' + code, openRegen));
-      acRow.appendChild(acBtns);
-      bd.appendChild(acRow);
+        var closeBtn = createEl('button', 'rk-ts');
+        closeBtn.type = 'button';
+        closeBtn.disabled = !isSessionActive;
+        closeBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
+        closeBtn.appendChild(createEl('span', '', 'Tutup sesi'));
+        closeBtn.addEventListener('click', openCloseSession);
+        bd.appendChild(closeBtn);
 
-      var closeBtn = createEl('button', 'rk-ts');
-      closeBtn.type = 'button';
-      closeBtn.disabled = !isSessionActive;
-      closeBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
-      closeBtn.appendChild(createEl('span', '', 'Tutup sesi'));
-      closeBtn.addEventListener('click', openCloseSession);
-      bd.appendChild(closeBtn);
-
-      card.appendChild(bd);
-      wrap.appendChild(card);
-      tablesGridEl.appendChild(wrap);
+        card.appendChild(bd);
+        wrap.appendChild(card);
+        return wrap;
+      },
     });
   }
 
@@ -2251,7 +2569,7 @@
         });
         if (res.ok) {
           showToast(isEdit ? 'Data meja diperbarui.' : 'Meja baru ditambahkan beserta kode QR.');
-          await fetchTables(true);
+          await fetchTables(true, true);
         }
         return res;
       }
@@ -2259,28 +2577,51 @@
   }
 
   // ================= FETCH & RENDER: STAFF =================
-  async function fetchStaff(silent) {
-    if (!silent && !state.hasLoadedStaff) {
+  function fetchStaff(silent, force) {
+    if (!force && state.inFlight.staff) return state.inFlight.staff;
+    if (!force && state.hasLoadedStaff && isCacheFresh('staff', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.staff += 1);
+    var showFullLoading = !state.hasLoadedStaff;
+    if (showFullLoading) {
       staffLoadingEl.hidden = false;
       staffEmptyEl.hidden = true;
+    } else if (silent) {
+      setTopbarIndicator(1);
     }
-    try {
-      var res = await window.RestoApi.get('/api/admin/staff');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat akun staf.')) {
-          staffLoadingEl.hidden = true;
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/admin/staff');
+        if (seq !== state.reqSeq.staff) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat akun staf.')) {
+            staffLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
+        state.staff = Array.isArray(res.data) ? res.data : [];
+        state.hasLoadedStaff = true;
+        state.lastFetchedAt.staff = Date.now();
+        staffLoadingEl.hidden = true;
+        renderStaff();
+        updateSyncText();
+      } catch (_err) {
+        if (seq !== state.reqSeq.staff) return;
+        staffLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedStaff) {
+          showError('Gangguan jaringan saat memuat akun staf.');
+        }
+      } finally {
+        if (state.inFlight.staff === p) state.inFlight.staff = null;
+        if (!showFullLoading && silent) setTopbarIndicator(-1);
       }
-      state.staff = Array.isArray(res.data) ? res.data : [];
-      state.hasLoadedStaff = true;
-      staffLoadingEl.hidden = true;
-      renderStaff();
-      updateSyncText();
-    } catch (_err) {
-      staffLoadingEl.hidden = true;
-      showError('Gangguan jaringan saat memuat akun staf.');
-    }
+    })();
+
+    state.inFlight.staff = p;
+    return p;
   }
 
   async function toggleStaffActive(user) {
@@ -2295,14 +2636,13 @@
         return;
       }
       showToast('Status staf "' + (user.username || '') + '" diperbarui.');
-      await fetchStaff(true);
+      await fetchStaff(true, true);
     } catch (_err) {
       showError('Gangguan jaringan saat mengubah status staf.');
     }
   }
 
   function renderStaff() {
-    clearNode(staffGridEl);
     var isList = setGridModeClass(staffGridEl, 'staff');
     var q = state.staffSearch.trim().toLowerCase();
     var filtered = state.staff.filter(function (u) {
@@ -2311,78 +2651,80 @@
       return (String(u.name || '') + ' ' + String(u.username || '') + ' ' + String(u.role || '')).toLowerCase().indexOf(q) !== -1;
     });
 
-    if (filtered.length === 0) {
-      staffEmptyEl.hidden = false;
-      return;
-    }
-    staffEmptyEl.hidden = true;
+    staffEmptyEl.hidden = filtered.length !== 0;
 
-    filtered.forEach(function (user) {
-      var name = String(user.name || '-');
-      var username = String(user.username || '-');
-      var role = String(user.role || '-');
-      var isActive = Boolean(user.is_active);
-      var rolePill = role === 'Admin' ? 'pill pill-info' : (role === 'Kasir' ? 'pill pill-cyan' : 'pill pill-warn');
+    reconcileKeyedList(staffGridEl, filtered, {
+      enterClass: 'is-entering',
+      keyFn: function (user) { return String(user.id); },
+      sigFn: function (user) {
+        return JSON.stringify([isList ? 'list' : 'card', user.name || '-', user.username || '-', user.role || '-', Boolean(user.is_active)]);
+      },
+      buildFn: function (user) {
+        var name = String(user.name || '-');
+        var username = String(user.username || '-');
+        var role = String(user.role || '-');
+        var isActive = Boolean(user.is_active);
+        var rolePill = role === 'Admin' ? 'pill pill-info' : (role === 'Kasir' ? 'pill pill-cyan' : 'pill pill-warn');
 
-      if (isList) {
-        var row = createEl('article', 'admin-list-row');
-        var info = createEl('div', 'admin-list-info');
-        info.appendChild(createEl('h3', 'admin-list-title', name));
-        info.appendChild(createEl('span', 'admin-list-sub ocr', username));
-        row.appendChild(info);
+        if (isList) {
+          var row = createEl('article', 'admin-list-row');
+          var info = createEl('div', 'admin-list-info');
+          info.appendChild(createEl('h3', 'admin-list-title', name));
+          info.appendChild(createEl('span', 'admin-list-sub ocr', username));
+          row.appendChild(info);
 
-        var meta = createEl('div', 'admin-list-meta');
-        meta.appendChild(createEl('span', rolePill, role));
-        meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
-        row.appendChild(meta);
+          var meta = createEl('div', 'admin-list-meta');
+          meta.appendChild(createEl('span', rolePill, role));
+          meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+          row.appendChild(meta);
 
-        var lActions = createEl('div', 'admin-list-actions');
-        var lEdit = createEl('button', 'btn btn-secondary btn-sm');
-        lEdit.type = 'button';
-        lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
-        lEdit.appendChild(createEl('span', '', 'Edit'));
-        lEdit.addEventListener('click', function () { openStaffForm(user); });
-        lActions.appendChild(lEdit);
+          var lActions = createEl('div', 'admin-list-actions');
+          var lEdit = createEl('button', 'btn btn-secondary btn-sm');
+          lEdit.type = 'button';
+          lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
+          lEdit.appendChild(createEl('span', '', 'Edit'));
+          lEdit.addEventListener('click', function () { openStaffForm(user); });
+          lActions.appendChild(lEdit);
 
-        var lReset = createEl('button', 'btn btn-warn btn-sm');
-        lReset.type = 'button';
-        lReset.appendChild(createIcon(ICONS.key, 'icon-sm'));
-        lReset.appendChild(createEl('span', '', 'Reset Password'));
-        lReset.addEventListener('click', function () { openResetPasswordForm(user); });
-        lActions.appendChild(lReset);
+          var lReset = createEl('button', 'btn btn-warn btn-sm');
+          lReset.type = 'button';
+          lReset.appendChild(createIcon(ICONS.key, 'icon-sm'));
+          lReset.appendChild(createEl('span', '', 'Reset Password'));
+          lReset.addEventListener('click', function () { openResetPasswordForm(user); });
+          lActions.appendChild(lReset);
 
-        var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
-        lToggle.type = 'button';
-        lToggle.addEventListener('click', function () { toggleStaffActive(user); });
-        lActions.appendChild(lToggle);
+          var lToggle = createEl('button', 'btn btn-secondary btn-sm', isActive ? 'Nonaktifkan' : 'Aktifkan');
+          lToggle.type = 'button';
+          lToggle.addEventListener('click', function () { toggleStaffActive(user); });
+          lActions.appendChild(lToggle);
 
-        row.appendChild(lActions);
-        staffGridEl.appendChild(row);
-        return;
-      }
+          row.appendChild(lActions);
+          return row;
+        }
 
-      var wrap = createEl('div', 'rw');
-      var card = createEl('article', 'rk menu ' + rkBgClassForRole(role));
-      card.appendChild(buildRkArtwork('person', 'Staf ' + name));
-      card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
-      card.appendChild(buildRkEditBtn('Edit ' + name, function () { openStaffForm(user); }));
+        var wrap = createEl('div', 'rw');
+        var card = createEl('article', 'rk menu ' + rkBgClassForRole(role));
+        card.appendChild(buildRkArtwork('person', 'Staf ' + name));
+        card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+        card.appendChild(buildRkEditBtn('Edit ' + name, function () { openStaffForm(user); }));
 
-      var bd = createEl('div', 'rk-bd');
-      bd.appendChild(createEl('p', 'rk-lab rk-lab-cyan', role));
-      var hd = createEl('div', 'rk-hd');
-      hd.appendChild(createEl('h3', '', name));
-      bd.appendChild(hd);
-      bd.appendChild(createEl('div', 'rk-ds ocr', '@' + username));
-      bd.appendChild(createEl('hr', 'rk-hr'));
+        var bd = createEl('div', 'rk-bd');
+        bd.appendChild(createEl('p', 'rk-lab rk-lab-cyan', role));
+        var hd = createEl('div', 'rk-hd');
+        hd.appendChild(createEl('h3', '', name));
+        bd.appendChild(hd);
+        bd.appendChild(createEl('div', 'rk-ds ocr', '@' + username));
+        bd.appendChild(createEl('hr', 'rk-hr'));
 
-      var acRow = createEl('div', 'rk-ac-row');
-      acRow.appendChild(buildRkToggleBtn(isActive, name, function () { toggleStaffActive(user); }, false));
-      acRow.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.key, 'Reset Password ' + username, function () { openResetPasswordForm(user); }));
-      bd.appendChild(acRow);
+        var acRow = createEl('div', 'rk-ac-row');
+        acRow.appendChild(buildRkToggleBtn(isActive, name, function () { toggleStaffActive(user); }, false));
+        acRow.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.key, 'Reset Password ' + username, function () { openResetPasswordForm(user); }));
+        bd.appendChild(acRow);
 
-      card.appendChild(bd);
-      wrap.appendChild(card);
-      staffGridEl.appendChild(wrap);
+        card.appendChild(bd);
+        wrap.appendChild(card);
+        return wrap;
+      },
     });
   }
 
@@ -2449,7 +2791,7 @@
         }
         if (res.ok) {
           showToast(isEdit ? 'Data staf diperbarui.' : 'Akun staf baru berhasil dibuat.');
-          await fetchStaff(true);
+          await fetchStaff(true, true);
         }
         return res;
       }
@@ -2489,102 +2831,156 @@
   }
 
   // ================= FETCH & RENDER: SETTINGS =================
-  async function fetchSettings(silent) {
-    if (!silent && !state.hasLoadedSettings) {
+  function fetchSettings(silent, force) {
+    if (!force && state.inFlight.settings) return state.inFlight.settings;
+    if (!force && state.hasLoadedSettings && isCacheFresh('settings', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.settings += 1);
+    var showFullLoading = !state.hasLoadedSettings;
+    if (showFullLoading) {
       settingsLoadingEl.hidden = false;
       settingsContentEl.hidden = true;
+    } else if (silent) {
+      setTopbarIndicator(1);
     }
-    try {
-      var res = await window.RestoApi.get('/api/admin/settings');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat pengaturan restoran.')) {
-          settingsLoadingEl.hidden = true;
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/admin/settings');
+        if (seq !== state.reqSeq.settings) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat pengaturan restoran.')) {
+            settingsLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
+        state.settings = res.data || {};
+        state.hasLoadedSettings = true;
+        state.lastFetchedAt.settings = Date.now();
+        setNameInput.value = String(state.settings.name || '');
+        setAddressInput.value = String(state.settings.address || '');
+        setReceiptNoteInput.value = String(state.settings.receipt_note || '');
+        settingsLoadingEl.hidden = true;
+        settingsContentEl.hidden = false;
+        updateSyncText();
+      } catch (_err) {
+        if (seq !== state.reqSeq.settings) return;
+        settingsLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedSettings) {
+          showError('Gangguan jaringan saat memuat pengaturan.');
+        }
+      } finally {
+        if (state.inFlight.settings === p) state.inFlight.settings = null;
+        if (!showFullLoading && silent) setTopbarIndicator(-1);
       }
-      state.settings = res.data || {};
-      state.hasLoadedSettings = true;
-      setNameInput.value = String(state.settings.name || '');
-      setAddressInput.value = String(state.settings.address || '');
-      setReceiptNoteInput.value = String(state.settings.receipt_note || '');
-      settingsLoadingEl.hidden = true;
-      settingsContentEl.hidden = false;
-      updateSyncText();
-    } catch (_err) {
-      settingsLoadingEl.hidden = true;
-      showError('Gangguan jaringan saat memuat pengaturan.');
-    }
+    })();
+
+    state.inFlight.settings = p;
+    return p;
   }
 
   // ================= FETCH & RENDER: NOTIFICATIONS =================
-  async function fetchNotifications(silent) {
-    if (!silent && !state.hasLoadedNotifs) {
+  function fetchNotifications(silent, force) {
+    if (!force && state.inFlight.notifications) return state.inFlight.notifications;
+    if (!force && state.hasLoadedNotifs && isCacheFresh('notifications', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.notifications += 1);
+    var showFullLoading = !state.hasLoadedNotifs;
+    if (showFullLoading && !silent) {
       notifLoadingEl.hidden = false;
       notifEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'notifications') {
+      setTopbarIndicator(1);
     }
-    try {
-      var res = await window.RestoApi.get('/api/admin/notifications?limit=50');
-      if (!res.ok) {
-        if (!handleApiFailure(res, 'Gagal memuat notifikasi admin.')) {
-          notifLoadingEl.hidden = true;
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/admin/notifications?limit=50');
+        if (seq !== state.reqSeq.notifications) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat notifikasi admin.')) {
+            notifLoadingEl.hidden = true;
+          }
+          return;
         }
-        return;
+        state.notifications = Array.isArray(res.data) ? res.data : [];
+        state.hasLoadedNotifs = true;
+        state.lastFetchedAt.notifications = Date.now();
+        notifLoadingEl.hidden = true;
+        renderNotifications();
+        renderNotifPopover();
+        var unread = state.notifications.reduce(function (acc, n) {
+          return acc + (n && !n.is_read ? 1 : 0);
+        }, 0);
+        updateNotifBadges(unread);
+        if (state.activeTab === 'notifications') updateSyncText();
+      } catch (_err) {
+        if (seq !== state.reqSeq.notifications) return;
+        notifLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedNotifs) showError('Gangguan jaringan saat memuat notifikasi.');
+      } finally {
+        if (state.inFlight.notifications === p) state.inFlight.notifications = null;
+        if (!showFullLoading && silent && state.activeTab === 'notifications') setTopbarIndicator(-1);
       }
-      state.notifications = Array.isArray(res.data) ? res.data : [];
-      state.hasLoadedNotifs = true;
-      notifLoadingEl.hidden = true;
-      renderNotifications();
-      renderNotifPopover();
-      var unread = state.notifications.reduce(function (acc, n) {
-        return acc + (n && !n.is_read ? 1 : 0);
-      }, 0);
-      updateNotifBadges(unread);
-      if (state.activeTab === 'notifications') updateSyncText();
-    } catch (_err) {
-      notifLoadingEl.hidden = true;
-      if (!silent) showError('Gangguan jaringan saat memuat notifikasi.');
-    }
+    })();
+
+    state.inFlight.notifications = p;
+    return p;
   }
 
   function renderNotifications() {
-    clearNode(notifListEl);
-    if (state.notifications.length === 0) {
-      notifEmptyEl.hidden = false;
-      return;
-    }
-    notifEmptyEl.hidden = true;
+    notifEmptyEl.hidden = state.notifications.length !== 0;
 
-    state.notifications.forEach(function (notif) {
-      var id = Number(notif.id || 0);
-      var isRead = Boolean(notif.is_read);
-      var isBusy = state.inFlightNotifs.has(id);
+    reconcileKeyedList(notifListEl, state.notifications, {
+      enterClass: 'is-entering',
+      keyFn: function (notif) { return String(Number(notif.id || 0)); },
+      sigFn: function (notif) {
+        var id = Number(notif.id || 0);
+        return JSON.stringify([
+          id,
+          Boolean(notif.is_read),
+          state.inFlightNotifs.has(id),
+          notif.category || '',
+          notif.created_at || '',
+          notif.message || '',
+        ]);
+      },
+      buildFn: function (notif) {
+        var id = Number(notif.id || 0);
+        var isRead = Boolean(notif.is_read);
+        var isBusy = state.inFlightNotifs.has(id);
 
-      var card = createEl('article', isRead ? 'notif-card' : 'notif-card is-unread');
-      var body = createEl('div', 'notif-body');
-      var meta = createEl('div', 'notif-meta');
-      meta.appendChild(createEl('span', 'notif-cat', notif.category || 'Notifikasi'));
-      meta.appendChild(createEl('span', '', formatDateTime(notif.created_at)));
-      body.appendChild(meta);
-      body.appendChild(createEl('div', 'notif-msg', notif.message || ''));
+        var card = createEl('article', isRead ? 'notif-card' : 'notif-card is-unread');
+        var body = createEl('div', 'notif-body');
+        var meta = createEl('div', 'notif-meta');
+        meta.appendChild(createEl('span', 'notif-cat', notif.category || 'Notifikasi'));
+        meta.appendChild(createEl('span', '', formatDateTime(notif.created_at)));
+        body.appendChild(meta);
+        body.appendChild(createEl('div', 'notif-msg', notif.message || ''));
 
-      var btn = createEl('button', isRead ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm');
-      btn.type = 'button';
-      btn.disabled = isRead || isBusy;
-      if (isRead) {
-        btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-        btn.appendChild(createEl('span', '', 'Sudah dibaca'));
-      } else if (isBusy) {
-        btn.appendChild(createEl('span', 'spinner spinner-navy'));
-        btn.appendChild(createEl('span', '', 'Memproses...'));
-      } else {
-        btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
-        btn.appendChild(createEl('span', '', 'Tandai dibaca'));
-      }
-      btn.addEventListener('click', function () { markNotificationRead(id); });
+        var btn = createEl('button', isRead ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm');
+        btn.type = 'button';
+        btn.disabled = isRead || isBusy;
+        if (isRead) {
+          btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+          btn.appendChild(createEl('span', '', 'Sudah dibaca'));
+        } else if (isBusy) {
+          btn.appendChild(createEl('span', 'spinner spinner-navy'));
+          btn.appendChild(createEl('span', '', 'Memproses...'));
+        } else {
+          btn.appendChild(createIcon(ICONS.check, 'icon-sm'));
+          btn.appendChild(createEl('span', '', 'Tandai dibaca'));
+        }
+        btn.addEventListener('click', function () { markNotificationRead(id); });
 
-      card.appendChild(body);
-      card.appendChild(btn);
-      notifListEl.appendChild(card);
+        card.appendChild(body);
+        card.appendChild(btn);
+        return card;
+      },
     });
   }
 
@@ -2715,14 +3111,16 @@
     refreshBtn.setAttribute('aria-busy', 'true');
     refreshBtn.disabled = true;
     Promise.allSettled([
-      Promise.resolve(loadActiveTabData(false)),
-      Promise.resolve(fetchNotifications(true)),
+      Promise.resolve(loadActiveTabData(true, true)),
+      Promise.resolve(fetchNotifications(true, true)),
     ]).finally(function () {
       activeRefreshCount = Math.max(0, activeRefreshCount - 1);
       if (activeRefreshCount === 0) {
-        refreshBtn.classList.remove('is-loading');
-        refreshBtn.removeAttribute('aria-busy');
         refreshBtn.disabled = false;
+        if (state.bgFetchCount === 0) {
+          refreshBtn.classList.remove('is-loading');
+          refreshBtn.removeAttribute('aria-busy');
+        }
       }
     });
   });
@@ -2796,7 +3194,7 @@
   // Reports bindings
   reportPeriodBtns.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      fetchReport(btn.getAttribute('data-report-period') || 'daily', false);
+      fetchReport(btn.getAttribute('data-report-period') || 'daily', true, false);
     });
   });
 
@@ -2975,6 +3373,6 @@
   initTheme();
   initSidebarCollapse();
   initViewModes();
-  fetchDashboard(false);
-  fetchNotifications(true);
+  fetchDashboard(false, true);
+  fetchNotifications(true, true);
 })();
