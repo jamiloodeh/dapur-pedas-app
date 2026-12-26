@@ -580,7 +580,7 @@ $reportSvc = new ReportService($orderRepo, $paymentRepo, $tableRepo, $notifRepo)
 // 1. Pelanggan pesan lewat QR (harga klien dipalsukan = 1, harus diabaikan server).
 $created = $orderSvc->createOrder('tok-m03-valid', [
     ['menu_id' => 1, 'qty' => 2, 'spice_level_id' => 2, 'addon_ids' => [1], 'unit_price_int' => 1, 'note' => 'Tanpa daun bawang'],
-]);
+], 'Budi');
 check(201, $created['status'], 'Pelanggan membuat pesanan valid');
 // (14000 + 2000 + 5000) * 2 = 42000
 check(42000, $created['data']['total_int'], 'Server menghitung ulang total pesanan (42000)');
@@ -695,7 +695,7 @@ check(42000 + 250000, $bulkReport['data']['summary']['total_revenue_int'], 'Pend
 // 9. Uji penutupan sesi saat Lunas lebih dulu lalu dapur Selesai, filter session_id, dan meja Nonaktif.
 $m04Order = $orderSvc->createOrder('tok-m04-valid', [
     ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
-]);
+], 'Ani');
 $m04OrderId = (int) $m04Order['data']['id'];
 $m04SessionId = (int) $orderRepo->orders[$m04OrderId]['session_id'];
 // Order berbeda di meja yang sama tetapi session_id berbeda (tidak boleh menghalangi penutupan sesi aktif).
@@ -738,7 +738,7 @@ $rollbackCaught = false;
 try {
     $orderSvc->createOrder('tok-m03-valid', [
         ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [1], 'note' => 'Rollback test'],
-    ]);
+    ], 'Rollback User');
 } catch (\Throwable $e) {
     $rollbackCaught = true;
 }
@@ -766,12 +766,12 @@ $rateSvc = new OrderService($catalogRepo, $tableRepo, $orderRepo, $notifRepo, $r
 for ($i = 1; $i <= 5; $i++) {
     $r = $rateSvc->createOrder('tok-m03-valid', [
         ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
-    ]);
+    ], 'Tamu ' . $i);
     check(201, $r['status'], "OrderService mengizinkan pesanan ke-{$i} pada meja 1");
 }
 $r6 = $rateSvc->createOrder('tok-m03-valid', [
     ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
-]);
+], 'Tamu 6');
 check(429, $r6['status'], 'OrderService mengembalikan 429 pada pesanan ke-6 dalam 1 menit');
 check(true, isset($r6['retry_after']) && (int) $r6['retry_after'] >= 1, 'OrderService menyertakan retry_after pada 429');
 
@@ -788,7 +788,7 @@ if (is_dir($rateDir)) {
 $tableRepo->tables[2]['status'] = 'Tersedia';
 $cancelOrderRes = $orderSvc->createOrder('tok-m04-valid', [
     ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
-]);
+], 'Rina');
 check(201, $cancelOrderRes['status'], 'Pesanan untuk uji pembatalan berhasil dibuat');
 $cancelOrderId = (int) $cancelOrderRes['data']['id'];
 $cancelSessionId = (int) $orderRepo->orders[$cancelOrderId]['session_id'];
@@ -817,7 +817,7 @@ check('Aktif', $tableRepo->tables[2]['status'], 'Meja tetap Aktif agar pelanggan
 // Pesanan yang sudah Diterima tidak boleh dibatalkan oleh Dapur.
 $acceptedOrderRes = $orderSvc->createOrder('tok-m04-valid', [
     ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => ''],
-]);
+], 'Dedi');
 $acceptedOrderId = (int) $acceptedOrderRes['data']['id'];
 check(200, $kitchenSvc->advanceOrderStatus($acceptedOrderId, 'Diterima', 9, User::ROLE_DAPUR)['status'], 'Pesanan berpindah ke Diterima');
 check(409, $kitchenSvc->cancelOrder($acceptedOrderId, 'Sudah terlanjur dimasak', 9, User::ROLE_DAPUR)['status'], 'Pesanan berstatus Diterima ditolak dibatalkan 409');
@@ -857,7 +857,7 @@ check(404, $tableRepo->reopenTableSessionAtomic(999, $closedSessionId)['status']
 // Pelanggan lama scan QR dan tambah pesanan -> masuk ke sesi yang SAMA.
 $extraOrder = $orderSvc->createOrder('tok-m03-valid', [
     ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => 'Pesanan tambahan'],
-]);
+], 'Budi');
 check(201, $extraOrder['status'], 'Pesanan tambahan pada sesi dibuka kembali berhasil');
 $extraOrderId = (int) $extraOrder['data']['id'];
 check($closedSessionId, (int) $orderRepo->orders[$extraOrderId]['session_id'], 'Pesanan tambahan terhubung ke ID sesi yang sama');
@@ -871,11 +871,66 @@ check([], $orderSvc->getTableOrderStatus('tok-m03-valid')['data'], 'Scan QR sete
 
 $newCustomerOrder = $orderSvc->createOrder('tok-m03-valid', [
     ['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => 'Pelanggan baru'],
-]);
+], 'Sari');
 check(201, $newCustomerOrder['status'], 'Pelanggan baru berhasil membuat pesanan');
 $newSessionId = (int) $orderRepo->orders[(int) $newCustomerOrder['data']['id']]['session_id'];
 check(true, $newSessionId !== $closedSessionId, 'Pelanggan baru mendapatkan ID sesi BARU yang berbeda');
 check('Selesai', $orderRepo->sessions[$closedSessionId]['status'], 'Sesi lama tetap Selesai dan utuh saat sesi baru berjalan');
+
+// 14. Uji validasi, normalisasi, penyimpanan, dan tampilan Nama Customer.
+$sampleItem = [['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => '']];
+check(422, $orderSvc->createOrder('tok-m03-valid', $sampleItem, '')['status'], 'customer_name kosong ditolak 422');
+check(422, $orderSvc->createOrder('tok-m03-valid', $sampleItem, '    ')['status'], 'customer_name spasi saja ditolak 422');
+check(422, $orderSvc->createOrder('tok-m03-valid', $sampleItem, null)['status'], 'customer_name null ditolak 422');
+check(422, $orderSvc->createOrder('tok-m03-valid', $sampleItem, 123)['status'], 'customer_name angka non-string ditolak 422');
+check(422, $orderSvc->createOrder('tok-m03-valid', $sampleItem, ['nama' => 'Budi'])['status'], 'customer_name array non-string ditolak 422');
+check(422, $orderSvc->createOrder('tok-m03-valid', $sampleItem, "Budi\nSantoso")['status'], 'customer_name karakter kontrol ditolak 422');
+check(422, $orderSvc->createOrder('tok-m03-valid', $sampleItem, str_repeat('A', 61))['status'], 'customer_name lebih dari 60 karakter ditolak 422');
+
+$tableRepo->tables[2]['status'] = 'Tersedia';
+$custOrder1 = $orderSvc->createOrder('tok-m04-valid', $sampleItem, '  Budi   Santoso  ');
+check(201, $custOrder1['status'], 'customer_name valid dengan spasi berlebih diterima');
+$custOrder1Id = (int) $custOrder1['data']['id'];
+check('Budi Santoso', $custOrder1['data']['customer_name'], 'customer_name dinormalisasi di respons createOrder');
+check('Budi Santoso', $orderRepo->orders[$custOrder1Id]['customer_name'], 'customer_name tersimpan pada record order');
+
+// Pesanan kedua di sesi meja yang sama dengan customer berbeda tidak menimpa pesanan pertama.
+$custOrder2 = $orderSvc->createOrder('tok-m04-valid', $sampleItem, 'Siti');
+check(201, $custOrder2['status'], 'Pesanan kedua di sesi meja yang sama berhasil dibuat');
+$custOrder2Id = (int) $custOrder2['data']['id'];
+check((int) $orderRepo->orders[$custOrder1Id]['session_id'], (int) $orderRepo->orders[$custOrder2Id]['session_id'], 'Kedua pesanan berada pada session_id yang sama');
+check('Budi Santoso', $orderRepo->orders[$custOrder1Id]['customer_name'], 'Nama customer pesanan pertama tetap Budi Santoso');
+check('Siti', $orderRepo->orders[$custOrder2Id]['customer_name'], 'Nama customer pesanan kedua tersimpan sebagai Siti');
+
+// Propagasi ke status pelanggan, antrean dapur, tagihan kasir, transaksi, dan struk.
+$statusById = [];
+foreach ($orderSvc->getTableOrderStatus('tok-m04-valid')['data'] as $st) {
+    $statusById[(int) $st['id']] = $st;
+}
+check('Budi Santoso', $statusById[$custOrder1Id]['customer_name'] ?? null, 'getTableOrderStatus mengembalikan nama Budi Santoso');
+check('Siti', $statusById[$custOrder2Id]['customer_name'] ?? null, 'getTableOrderStatus mengembalikan nama Siti');
+
+$queueById = [];
+foreach ($kitchenSvc->getQueue()['data']['orders'] as $qo) {
+    $queueById[(int) $qo['id']] = $qo;
+}
+check('Budi Santoso', $queueById[$custOrder1Id]['customer_name'] ?? null, 'KitchenService::getQueue menampilkan Budi Santoso');
+check('Siti', $queueById[$custOrder2Id]['customer_name'] ?? null, 'KitchenService::getQueue menampilkan Siti');
+
+$billsById = [];
+foreach ($cashierSvc->listBills('Belum')['data']['bills'] as $bo) {
+    $billsById[(int) $bo['id']] = $bo;
+}
+check('Budi Santoso', $billsById[$custOrder1Id]['customer_name'] ?? null, 'CashierService::listBills menampilkan Budi Santoso');
+check('Siti', $billsById[$custOrder2Id]['customer_name'] ?? null, 'CashierService::listBills menampilkan Siti');
+
+check(201, $cashierSvc->confirmPayment($custOrder1Id, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR)['status'], 'Pembayaran pesanan Budi Santoso berhasil');
+$txByOrderId = [];
+foreach ($cashierSvc->listTransactions(100)['data'] as $tx) {
+    $txByOrderId[(int) ($tx['order']['id'] ?? 0)] = $tx;
+}
+check('Budi Santoso', $txByOrderId[$custOrder1Id]['order']['customer_name'] ?? null, 'CashierService::listTransactions menampilkan Budi Santoso');
+check('Budi Santoso', $cashierSvc->getReceipt($custOrder1Id)['data']['order']['customer_name'] ?? null, 'CashierService::getReceipt menampilkan Budi Santoso');
 
 echo "Seluruh pengujian unit/logika in-memory selesai dan lulus.\n";
 echo "CATATAN: Uji in-memory BUKAN uji multi-proses MySQL 8.0+ PDO / end-to-end database nyata.\n";

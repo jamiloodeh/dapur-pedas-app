@@ -173,16 +173,33 @@ $safeQr = Security::e($initialQrToken ?? '');
     editIndex: null,
     sending: false,
     refreshingStatus: false,
+    customerName: '',
+    customerNameError: '',
     msg: '',
   };
 
   var readKey = state.qrToken ? 'dp_read_' + state.qrToken.slice(0, 24) : '';
+  var cnameKey = state.qrToken ? 'dp_cname_' + state.qrToken.slice(0, 24) : '';
   if (readKey) {
     try {
       state.readIds = JSON.parse(localStorage.getItem(readKey) || '{}') || {};
     } catch (_) {
       state.readIds = {};
     }
+  }
+  if (cnameKey) {
+    try {
+      state.customerName = String(sessionStorage.getItem(cnameKey) || '').slice(0, 60);
+    } catch (_) {
+      state.customerName = '';
+    }
+  }
+
+  function saveCustomerName() {
+    if (!cnameKey) return;
+    try {
+      sessionStorage.setItem(cnameKey, state.customerName);
+    } catch (_) {}
   }
 
   function saveReadIds() {
@@ -668,6 +685,83 @@ $safeQr = Security::e($initialQrToken ?? '');
     return parts.join(' · ') || 'Tanpa tambahan';
   }
 
+  function normalizeCustomerName(raw) {
+    return String(raw || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function validateCustomerName(raw) {
+    var rawStr = String(raw || '');
+    if (/[\u0000-\u001F\u007F]/.test(rawStr)) {
+      return { ok: false, error: 'Nama customer mengandung karakter tidak valid.', value: '' };
+    }
+    var cleaned = normalizeCustomerName(rawStr);
+    if (!cleaned) {
+      return { ok: false, error: 'Nama customer wajib diisi sebelum mengonfirmasi pesanan.', value: '' };
+    }
+    if (cleaned.length > 60) {
+      return { ok: false, error: 'Nama customer maksimal 60 karakter.', value: '' };
+    }
+    return { ok: true, error: '', value: cleaned };
+  }
+
+  function buildCustomerNameField() {
+    var inputId = 'customerNameInput';
+    var errEl = el('div', {
+      id: 'customerNameError',
+      class: 'field-error',
+      role: 'alert',
+      text: state.customerNameError || '',
+    });
+    errEl.hidden = !state.customerNameError;
+
+    var inputEl = el('input', {
+      id: inputId,
+      class: state.customerNameError ? 'in is-invalid' : 'in',
+      type: 'text',
+      name: 'customer_name',
+      maxlength: 60,
+      required: true,
+      autocomplete: 'name',
+      placeholder: 'Masukkan nama Anda',
+      value: state.customerName,
+      'aria-required': 'true',
+      'aria-invalid': state.customerNameError ? 'true' : 'false',
+      'aria-describedby': 'customerNameError',
+      disabled: state.sending,
+      onInput: function (e) {
+        state.customerName = e.target.value;
+        saveCustomerName();
+        if (state.customerNameError) {
+          var check = validateCustomerName(state.customerName);
+          if (check.ok) {
+            state.customerNameError = '';
+            inputEl.className = 'in';
+            inputEl.setAttribute('aria-invalid', 'false');
+            errEl.textContent = '';
+            errEl.hidden = true;
+          }
+        }
+      },
+    });
+
+    return el('div', { class: 'customer-field' }, [
+      el('label', { class: 'customer-field-label', for: inputId }, [
+        'Nama Customer',
+        el('span', { class: 'customer-field-req', 'aria-hidden': 'true', text: ' *' }),
+      ]),
+      inputEl,
+      errEl,
+    ]);
+  }
+
+  function showCustomerNameValidationError(message) {
+    state.customerNameError = message;
+    render();
+    notifyToast(message, 'warning');
+    var inputEl = document.getElementById('customerNameInput');
+    if (inputEl) inputEl.focus();
+  }
+
   function renderCartOrConfirmPage() {
     var isConfirm = state.page === 'confirm';
     rootEl.appendChild(el('h1', { style: 'margin: 0; font-size: 24px', text: isConfirm ? 'Konfirmasi pesanan' : 'Keranjang' }));
@@ -675,6 +769,16 @@ $safeQr = Security::e($initialQrToken ?? '');
     if (!state.cart.length) {
       rootEl.appendChild(el('div', { class: 'c', text: 'Keranjang masih kosong. Pilih menu dulu.' }));
       return;
+    }
+
+    var customerField = buildCustomerNameField();
+    var totalStr = rp(cartTotal());
+
+    if (isConfirm) {
+      rootEl.appendChild(el('div', { class: 'c', style: 'display: flex; flex-direction: column; gap: 12px' }, [
+        customerField,
+      ]));
+      rootEl.appendChild(el('strong', { style: 'font-size: 16px', text: 'Ringkasan Pesanan' }));
     }
 
     state.cart.forEach(function (line, idx) {
@@ -720,18 +824,31 @@ $safeQr = Security::e($initialQrToken ?? '');
       rootEl.appendChild(row);
     });
 
-    var totalStr = rp(cartTotal());
-    var summaryCard = el('div', { class: 'c', style: 'display: flex; flex-direction: column; gap: 12px' }, [
-      el('div', { class: 'row sp' }, [el('span', { text: 'Subtotal' }), el('span', { text: totalStr })]),
-      el('div', { class: 'row sp', style: 'font-size: 20px' }, [el('strong', { text: 'Total bayar' }), el('strong', { text: totalStr })]),
-    ]);
+    var summaryCard = el('div', { class: 'c', style: 'display: flex; flex-direction: column; gap: 12px' });
+    if (!isConfirm) {
+      summaryCard.appendChild(customerField);
+    }
+    summaryCard.appendChild(el('div', { class: 'row sp' }, [el('span', { text: 'Jumlah item' }), el('span', { text: String(cartCount()) + ' item' })]));
+    summaryCard.appendChild(el('div', { class: 'row sp' }, [el('span', { text: 'Subtotal' }), el('span', { text: totalStr })]));
+    summaryCard.appendChild(el('div', { class: 'row sp', style: 'font-size: 20px' }, [el('strong', { text: 'Total bayar' }), el('strong', { text: totalStr })]));
 
     if (!isConfirm) {
       summaryCard.appendChild(el('button', {
         class: 'b p',
         type: 'button',
         disabled: !state.table,
-        onClick: function () { state.page = 'confirm'; render(); },
+        onClick: function () {
+          var check = validateCustomerName(state.customerName);
+          if (!check.ok) {
+            showCustomerNameValidationError(check.error);
+            return;
+          }
+          state.customerName = check.value;
+          state.customerNameError = '';
+          saveCustomerName();
+          state.page = 'confirm';
+          render();
+        },
       }, [svgEl(IC.ArrowRight), state.table ? 'Lanjut ke konfirmasi' : 'Scan QR meja terlebih dahulu']));
     } else {
       summaryCard.appendChild(el('div', {
@@ -797,6 +914,9 @@ $safeQr = Security::e($initialQrToken ?? '');
         el('strong', { class: 'ocr', text: o.order_no + ' · Meja ' + o.table_code }),
         el('strong', { style: 'color: var(--pink)', text: o.status }),
       ]));
+      if (o.customer_name) {
+        card.appendChild(el('div', { class: 'order-customer-line', text: 'Customer: ' + o.customer_name }));
+      }
 
       (o.items || []).forEach(function (it) {
         card.appendChild(el('div', { class: 'row sp' }, [
@@ -866,12 +986,23 @@ $safeQr = Security::e($initialQrToken ?? '');
 
   async function submitOrder() {
     if (!state.cart.length || !state.table || state.sending) return;
+
+    var nameCheck = validateCustomerName(state.customerName);
+    if (!nameCheck.ok) {
+      showCustomerNameValidationError(nameCheck.error);
+      return;
+    }
+
+    state.customerName = nameCheck.value;
+    state.customerNameError = '';
+    saveCustomerName();
     state.sending = true;
     state.msg = '';
     render();
 
     var payload = {
       qr_token: state.qrToken,
+      customer_name: nameCheck.value,
       items: state.cart.map(function (l) {
         return {
           menu_id: l.menu_id,
@@ -887,11 +1018,15 @@ $safeQr = Security::e($initialQrToken ?? '');
       var res = await api.post('/api/public/orders', payload);
       state.sending = false;
       if (!res.ok) {
+        if (res.status === 422 && String(res.error || '').toLowerCase().indexOf('nama customer') !== -1) {
+          state.customerNameError = res.error;
+        }
         notifyToast(res.error || 'Pesanan gagal dikirim.', 'error');
         render();
         return;
       }
       state.cart = [];
+      state.customerNameError = '';
       state.page = 'status';
       notifyToast('Pesanan berhasil dikirim ke dapur.', 'success');
       await loadStatusAndNotifs(false);

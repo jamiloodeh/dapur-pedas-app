@@ -33,8 +33,9 @@ final class CustomerController
         $payload = $this->readInputAndVerifyCsrf();
         $qrToken = isset($payload['qr_token']) && is_string($payload['qr_token']) ? $payload['qr_token'] : '';
         $items = isset($payload['items']) && is_array($payload['items']) ? $payload['items'] : [];
+        $customerName = array_key_exists('customer_name', $payload) ? $payload['customer_name'] : null;
 
-        $this->guard(fn (): array => $this->orders->createOrder($qrToken, $items));
+        $this->guard(fn (): array => $this->orders->createOrder($qrToken, $items, $customerName));
     }
 
     public function getOrderStatus(): never

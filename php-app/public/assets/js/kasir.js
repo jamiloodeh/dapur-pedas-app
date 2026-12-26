@@ -798,6 +798,7 @@
     var parts = [
       order.order_no,
       order.trx_no,
+      order.customer_name,
       order.table_code,
       order.table_label,
       order.status,
@@ -878,6 +879,9 @@
     var idWrap = createEl('div', 'card-id-wrap');
     idWrap.appendChild(createEl('strong', 'card-order-no', order.order_no || ('#' + orderId)));
     idWrap.appendChild(createEl('span', 'card-sub', order.trx_no || '-'));
+    if (order.customer_name) {
+      idWrap.appendChild(createEl('span', 'card-customer', 'Customer: ' + String(order.customer_name)));
+    }
     card.appendChild(idWrap);
 
     var pills = createEl('div', 'pill-row card-meta-pills');
@@ -928,6 +932,7 @@
       order.status || '',
       order.order_no || '',
       order.trx_no || '',
+      order.customer_name || '',
       order.table_code || '',
       order.table_label || '',
       order.created_at || '',
@@ -991,6 +996,12 @@
     card.appendChild(pills);
 
     var metaBox = createEl('div', 'trx-meta-box card-items-panel');
+    if (order.customer_name) {
+      var customerRow = createEl('div', 'trx-meta-row');
+      customerRow.appendChild(createEl('span', '', 'Customer'));
+      customerRow.appendChild(createEl('strong', '', String(order.customer_name)));
+      metaBox.appendChild(customerRow);
+    }
     var cashierRow = createEl('div', 'trx-meta-row');
     cashierRow.appendChild(createEl('span', '', 'Kasir'));
     cashierRow.appendChild(createEl('strong', '', String(payment.confirmed_by_name || '-')));
@@ -1034,6 +1045,7 @@
       Number(order.id || payment.order_id || 0),
       order.trx_no || '',
       order.order_no || '',
+      order.customer_name || '',
       order.table_code || '',
       order.table_label || '',
       order.status || '',
@@ -1144,6 +1156,7 @@
     [
       ['No. Pesanan', order.order_no || '-'],
       ['No. Transaksi', order.trx_no || '-'],
+      ['Nama Customer', order.customer_name || '-'],
       ['Meja', tableDisplay(order)],
       ['Status dapur', order.status || '-'],
       ['Waktu pesan', formatDateTime(order.created_at)],
@@ -1411,6 +1424,7 @@
     [
       ['No. Transaksi', order.trx_no || '-'],
       ['No. Pesanan', order.order_no || '-'],
+      ['Customer', order.customer_name || '-'],
       ['Meja', tableDisplay(order)],
       ['Waktu Bayar', formatDateTime(payment.confirmed_at)],
       ['Kasir', String(payment.confirmed_by_name || '-') + (payment.confirmed_by_role ? ' (' + payment.confirmed_by_role + ')' : '')],

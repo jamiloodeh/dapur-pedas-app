@@ -764,6 +764,7 @@
 
     var parts = [
       order.order_no,
+      order.customer_name,
       order.table_code,
       order.table_label,
       order.status,
@@ -836,6 +837,9 @@
     var idWrap = createEl('div', 'order-id-wrap');
     idWrap.appendChild(createEl('strong', 'order-no', order.order_no || ('#' + orderId)));
     idWrap.appendChild(createEl('span', 'order-table-text', tableDisplay(order)));
+    if (order.customer_name) {
+      idWrap.appendChild(createEl('span', 'order-customer-text', 'Customer: ' + String(order.customer_name)));
+    }
     card.appendChild(idWrap);
 
     if (opts.isOldestWaiting) {
@@ -903,6 +907,7 @@
       order.status || 'Menunggu',
       order.next_status || '',
       order.order_no || '',
+      order.customer_name || '',
       order.table_code || '',
       order.table_label || '',
       order.created_at || '',
@@ -1396,6 +1401,7 @@
     var kv = createEl('dl', 'detail-kv');
     var pairs = [
       ['Status', orderStatus],
+      ['Nama Customer', order.customer_name || '-'],
       ['Meja', tableDisplay(order)],
       ['Waktu masuk', formatDateTime(order.created_at)],
       ['Diperbarui', formatDateTime(order.updated_at)],

@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS orders (
     trx_no VARCHAR(30) NOT NULL,
     table_id BIGINT UNSIGNED NOT NULL,
     session_id BIGINT UNSIGNED NOT NULL,
+    customer_name VARCHAR(60) NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'Menunggu',
     payment_status VARCHAR(20) NOT NULL DEFAULT 'Belum',
     total_int INT NOT NULL,

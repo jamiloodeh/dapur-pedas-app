@@ -18,7 +18,7 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
     /** @var array<int, string> */
     private const ALLOWED_PAYMENT_STATUSES = ['Belum', 'Lunas'];
 
-    private const ORDER_SELECT = 'id, order_no, trx_no, table_id, session_id, status, payment_status, total_int, cancelled_reason, cancelled_at, cancelled_by_user_id, created_at, updated_at';
+    private const ORDER_SELECT = 'id, order_no, trx_no, table_id, session_id, customer_name, status, payment_status, total_int, cancelled_reason, cancelled_at, cancelled_by_user_id, created_at, updated_at';
     private const PAGE_SIZE = 500;
 
     public function __construct(
@@ -80,14 +80,20 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
             ? Database::toUtcSql($orderData['updated_at'])
             : $now;
 
+        $rawCustomerName = array_key_exists('customer_name', $orderData) && is_string($orderData['customer_name'])
+            ? trim($orderData['customer_name'])
+            : '';
+        $customerName = $rawCustomerName !== '' ? $rawCustomerName : null;
+
         $stmt = $this->db->pdo()->prepare(
-            'INSERT INTO orders (order_no, trx_no, table_id, session_id, status, payment_status, total_int, created_at, updated_at) '
-            . 'VALUES (:order_no, :trx_no, :table_id, :session_id, :status, :payment_status, :total_int, :created_at, :updated_at)'
+            'INSERT INTO orders (order_no, trx_no, table_id, session_id, customer_name, status, payment_status, total_int, created_at, updated_at) '
+            . 'VALUES (:order_no, :trx_no, :table_id, :session_id, :customer_name, :status, :payment_status, :total_int, :created_at, :updated_at)'
         );
         $stmt->bindValue(':order_no', (string) ($orderData['order_no'] ?? ''), PDO::PARAM_STR);
         $stmt->bindValue(':trx_no', (string) ($orderData['trx_no'] ?? ''), PDO::PARAM_STR);
         $stmt->bindValue(':table_id', (int) ($orderData['table_id'] ?? 0), PDO::PARAM_INT);
         $stmt->bindValue(':session_id', (int) ($orderData['session_id'] ?? 0), PDO::PARAM_INT);
+        $stmt->bindValue(':customer_name', $customerName, $customerName === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $stmt->bindValue(':status', (string) ($orderData['status'] ?? 'Menunggu'), PDO::PARAM_STR);
         $stmt->bindValue(':payment_status', (string) ($orderData['payment_status'] ?? 'Belum'), PDO::PARAM_STR);
         $stmt->bindValue(':total_int', (int) ($orderData['total_int'] ?? 0), PDO::PARAM_INT);
@@ -604,6 +610,9 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
             'trx_no' => (string) ($row['trx_no'] ?? ''),
             'table_id' => (int) ($row['table_id'] ?? 0),
             'session_id' => (int) ($row['session_id'] ?? 0),
+            'customer_name' => isset($row['customer_name']) && trim((string) $row['customer_name']) !== ''
+                ? trim((string) $row['customer_name'])
+                : null,
             'status' => (string) ($row['status'] ?? 'Menunggu'),
             'payment_status' => (string) ($row['payment_status'] ?? 'Belum'),
             'total_int' => (int) ($row['total_int'] ?? 0),

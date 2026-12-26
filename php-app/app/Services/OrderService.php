@@ -17,6 +17,7 @@ final class OrderService
     private const MAX_ITEMS_PER_ORDER = 40;
     private const MAX_QTY_PER_ITEM = 99;
     private const MAX_NOTE_LENGTH = 250;
+    private const MAX_CUSTOMER_NAME_LENGTH = 60;
 
     public function __construct(
         private readonly CatalogRepositoryInterface $catalog,
@@ -95,11 +96,25 @@ final class OrderService
      * @param array<int, mixed> $rawItems
      * @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
      */
-    public function createOrder(string $qrToken, array $rawItems): array
+    public function createOrder(string $qrToken, array $rawItems, mixed $rawCustomerName = null): array
     {
         $cleanToken = trim($qrToken);
         if ($cleanToken === '' || mb_strlen($cleanToken, 'UTF-8') > 64) {
             return ['ok' => false, 'status' => 400, 'error' => 'Kode QR meja tidak valid.'];
+        }
+
+        if (!is_string($rawCustomerName)) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama customer wajib diisi.'];
+        }
+        if (preg_match('/\p{C}/u', $rawCustomerName) === 1) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama customer mengandung karakter tidak valid.'];
+        }
+        $customerName = trim((string) preg_replace('/\s+/u', ' ', $rawCustomerName));
+        if ($customerName === '') {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama customer wajib diisi.'];
+        }
+        if (mb_strlen($customerName, 'UTF-8') > self::MAX_CUSTOMER_NAME_LENGTH) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Nama customer maksimal ' . self::MAX_CUSTOMER_NAME_LENGTH . ' karakter.'];
         }
 
         $table = $this->tables->findByQrToken($cleanToken);
@@ -224,7 +239,7 @@ final class OrderService
 
         // Seluruh pembuatan sesi, pesanan, item, add-on, status meja, log, dan notifikasi
         // dijalankan dalam satu transaksi database agar atomik (commit semua atau rollback semua).
-        $createdOrder = $this->orders->transaction(function () use ($table, $tableId, $computedItems, $orderTotal): array {
+        $createdOrder = $this->orders->transaction(function () use ($table, $tableId, $customerName, $computedItems, $orderTotal): array {
             $session = $this->orders->findActiveSessionByTableId($tableId);
             if ($session === null) {
                 $session = $this->orders->createTableSession($tableId);
@@ -240,6 +255,7 @@ final class OrderService
                 'trx_no' => $trxNo,
                 'table_id' => $tableId,
                 'session_id' => $sessionId,
+                'customer_name' => $customerName,
                 'status' => 'Menunggu',
                 'payment_status' => 'Belum',
                 'total_int' => $orderTotal,
@@ -271,7 +287,7 @@ final class OrderService
                 'from_status' => null,
                 'to_status' => 'Menunggu',
                 'changed_by_user_id' => null,
-                'note' => 'Pesanan dikirim pelanggan dari Meja ' . $table['table_code'],
+                'note' => mb_substr('Pesanan dikirim oleh ' . $customerName . ' dari Meja ' . $table['table_code'], 0, 255, 'UTF-8'),
             ]);
 
             $this->notifications->createOnce([
@@ -279,7 +295,7 @@ final class OrderService
                 'table_id' => $tableId,
                 'order_id' => $orderId,
                 'category' => 'Pesanan baru',
-                'message' => 'Pesanan baru ' . $orderNo . ', meja ' . $table['table_code'],
+                'message' => mb_substr('Pesanan baru ' . $orderNo . ' (' . $customerName . '), meja ' . $table['table_code'], 0, 255, 'UTF-8'),
                 'event_key' => 'order:' . $orderId . ':created:role:Dapur',
             ]);
 
@@ -288,7 +304,7 @@ final class OrderService
                 'table_id' => $tableId,
                 'order_id' => $orderId,
                 'category' => 'Tagihan',
-                'message' => 'Tagihan baru ' . $orderNo . ', meja ' . $table['table_code'],
+                'message' => mb_substr('Tagihan baru ' . $orderNo . ' (' . $customerName . '), meja ' . $table['table_code'], 0, 255, 'UTF-8'),
                 'event_key' => 'order:' . $orderId . ':created:role:Kasir',
             ]);
 
@@ -297,7 +313,7 @@ final class OrderService
                 'table_id' => $tableId,
                 'order_id' => $orderId,
                 'category' => 'Pesanan baru',
-                'message' => 'Pesanan baru ' . $orderNo . ' masuk dari meja ' . $table['table_code'],
+                'message' => mb_substr('Pesanan baru ' . $orderNo . ' (' . $customerName . ') masuk dari meja ' . $table['table_code'], 0, 255, 'UTF-8'),
                 'event_key' => 'order:' . $orderId . ':created:role:Admin',
             ]);
 
@@ -306,7 +322,7 @@ final class OrderService
                 'table_id' => $tableId,
                 'order_id' => $orderId,
                 'category' => 'Status pesanan',
-                'message' => 'Pesanan ' . $orderNo . ' terkirim ke dapur',
+                'message' => mb_substr('Pesanan ' . $orderNo . ' atas nama ' . $customerName . ' terkirim ke dapur', 0, 255, 'UTF-8'),
                 'event_key' => 'order:' . $orderId . ':created:table:' . $tableId,
             ]);
 

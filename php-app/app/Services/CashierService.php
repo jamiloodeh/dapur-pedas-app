@@ -472,6 +472,9 @@ final class CashierService
             'id' => $orderId,
             'order_no' => (string) ($order['order_no'] ?? ''),
             'trx_no' => (string) ($order['trx_no'] ?? ''),
+            'customer_name' => isset($order['customer_name']) && trim((string) $order['customer_name']) !== ''
+                ? trim((string) $order['customer_name'])
+                : null,
             'table_code' => $table !== null ? (string) ($table['table_code'] ?? '') : '',
             'table_label' => $table !== null ? (string) ($table['label'] ?? '') : '',
             'table_status' => $table !== null ? (string) ($table['status'] ?? '') : '',
