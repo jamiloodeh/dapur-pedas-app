@@ -28,8 +28,8 @@ $safeQr = Security::e($initialQrToken ?? '');
 </head>
 <body data-qr-token="<?= $safeQr ?>">
 <div id="app" class="app">
-<header class="g" style="position: sticky; top: 0; z-index: 20; padding: 12px 16px">
-  <div class="row sp header-inner" style="max-width: 1040px; margin: 0 auto">
+<header class="g cust-header">
+  <div class="row sp header-inner">
     <div class="header-brand">
       <span class="cust-brand-mark<?= $hasRestaurantLogo ? ' has-logo' : '' ?>">
         <img class="brand-logo" data-brand-logo
@@ -65,23 +65,33 @@ $safeQr = Security::e($initialQrToken ?? '');
         </div>
       </div>
 
-      <button class="b ic" id="themeBtn" aria-label="Ganti tema" data-tip="Ganti tema" type="button">
-        <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v2M14.837 16.385a6 6 0 1 1-7.223-7.222c.624-.147.97.66.715 1.248a4 4 0 0 0 5.26 5.259c.589-.255 1.396.09 1.248.715M16 12a4 4 0 0 0-4-4M19 5l-1.256 1.256M20 12h2"></path></svg>
-        <span class="t"><span class="lbl" id="themeLabel">Mode gelap</span></span>
+      <button class="header-icon-btn" id="themeBtn" aria-label="Ganti ke tema gelap" aria-pressed="false" title="Ganti tema" type="button">
+        <svg class="i header-icon icon-theme-sun" id="themeIconSun" aria-hidden="true" viewBox="0 0 24 24" hidden>
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <svg class="i header-icon icon-theme-moon" id="themeIconMoon" aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
+        </svg>
+        <span class="visually-hidden" id="themeLabel">Mode gelap</span>
       </button>
     </div>
   </div>
 </header>
 
-<main style="max-width: 1040px; margin: 0 auto; padding: 16px 16px 120px; display: flex; flex-direction: column; gap: 16px">
+<main class="cust-main">
   <div id="viewRoot" style="display: flex; flex-direction: column; gap: 16px"></div>
-  <button id="cartBar" class="b p cartbar" type="button" style="display:none">
-    <svg class="i" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 21a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M18 21a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"></path></svg>
-    <span id="cartBarText">Lihat keranjang</span>
+  <button id="cartBar" class="floating-cart" type="button" aria-label="Lihat keranjang" hidden>
+    <svg class="i floating-cart-icon" aria-hidden="true" viewBox="0 0 24 24">
+      <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"></path>
+      <path d="M3 6h18"></path>
+      <path d="M16 10a4 4 0 0 1-8 0"></path>
+    </svg>
+    <span id="cartBarText" class="floating-cart-text">0 item · Rp 0</span>
   </button>
 </main>
 
-<nav id="bottomNav" class="g" aria-label="Navigasi" style="position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; border-radius: 20px; white-space: nowrap; z-index: 2"></nav>
+<nav id="bottomNav" class="cust-bottom-nav glass-surface" aria-label="Navigasi"></nav>
 </div>
 
 <script src="/assets/js/api-client.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/api-client.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/api-client.js') : 1 ?>"></script>
@@ -100,9 +110,24 @@ $safeQr = Security::e($initialQrToken ?? '');
     Mi: 'M12 21a9 9 0 0 0 9-9H3a9 9 0 0 0 9 9ZM7 21h10M19.5 12 22 6M16.25 3c.27.1.8.53.75 1.36-.06.83-.93 1.2-1 2.02-.05.78.34 1.24.73 1.62M11.25 3c.27.1.8.53.74 1.36-.05.83-.93 1.2-.98 2.02-.06.78.33 1.24.72 1.62M6.25 3c.27.1.8.53.75 1.36-.06.83-.93 1.2-1 2.02-.05.78.34 1.24.74 1.62',
     Camilan: 'M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5M8.5 8.5v.01M16 15.5v.01M12 12v.01M11 17v.01M7 14v.01',
     Minuman: 'M6 8l1.75 12.28a2 2 0 0 0 2 1.72h4.54a2 2 0 0 0 2-1.72L18 8M5 8h14M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0M12 8l1-6h2',
-    Menu: 'M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7',
-    Keranjang: 'M7 21a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M18 21a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12',
-    Status: 'M12 6v6l4 2M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0',
+    Menu: [
+      'm16 2-2.3 2.3a3 3 0 0 0 0 4.2l1.8 1.8a3 3 0 0 0 4.2 0L22 8',
+      'M15 15 3.3 3.3a4.2 4.2 0 0 0 0 6l7.3 7.3c.7.7 2 .7 2.8 0L15 15Zm0 0 7 7',
+      'm2.1 21.8 6.4-6.3',
+      'm19 5-7 7',
+    ],
+    Keranjang: [
+      'M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z',
+      'M3 6h18',
+      'M16 10a4 4 0 0 1-8 0',
+    ],
+    Status: [
+      'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z',
+      'M14 8H8',
+      'M16 12H8',
+      'M13 16H8',
+    ],
+    Clock: 'M12 6v6l4 2M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0',
     Search: 'M21 21l-4.34-4.34M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0',
     Plus: 'M5 12h14M12 5v14',
     Minus: 'M5 12h14',
@@ -124,15 +149,18 @@ $safeQr = Security::e($initialQrToken ?? '');
     return IC[name] || IC.Semua;
   }
 
-  function svgEl(pathD, extraCls) {
+  function svgEl(pathData, extraCls) {
     var ns = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(ns, 'svg');
     svg.setAttribute('class', extraCls ? 'i ' + extraCls : 'i');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('viewBox', '0 0 24 24');
-    var p = document.createElementNS(ns, 'path');
-    p.setAttribute('d', pathD);
-    svg.appendChild(p);
+    var list = Array.isArray(pathData) ? pathData : [pathData];
+    list.forEach(function (d) {
+      var p = document.createElementNS(ns, 'path');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    });
     return svg;
   }
 
@@ -235,6 +263,9 @@ $safeQr = Security::e($initialQrToken ?? '');
   var cartBarText = document.getElementById('cartBarText');
   var tableCodeEl = document.getElementById('tableCode');
   var tableStatusEl = document.getElementById('tableStatus');
+  var themeBtnEl = document.getElementById('themeBtn');
+  var themeIconSunEl = document.getElementById('themeIconSun');
+  var themeIconMoonEl = document.getElementById('themeIconMoon');
   var themeLabelEl = document.getElementById('themeLabel');
 
   function findMenu(menuId) {
@@ -364,8 +395,16 @@ $safeQr = Security::e($initialQrToken ?? '');
   }
 
   function renderHeaderAndNotifs() {
-    appEl.className = state.dark ? 'app dark' : 'app';
+    var hasCartBar = state.page === 'menu' && cartCount() > 0;
+    appEl.className = 'app' + (state.dark ? ' dark' : '') + (hasCartBar ? ' has-cartbar' : '');
     themeLabelEl.textContent = state.dark ? 'Mode terang' : 'Mode gelap';
+    if (themeBtnEl) {
+      themeBtnEl.setAttribute('aria-label', state.dark ? 'Ganti ke tema terang' : 'Ganti ke tema gelap');
+      themeBtnEl.setAttribute('aria-pressed', state.dark ? 'true' : 'false');
+      themeBtnEl.setAttribute('title', state.dark ? 'Tema gelap' : 'Tema terang');
+    }
+    if (themeIconSunEl) themeIconSunEl.hidden = !state.dark;
+    if (themeIconMoonEl) themeIconMoonEl.hidden = state.dark;
     tableCodeEl.textContent = state.table ? 'Meja ' + state.table.table_code : 'Meja —';
     tableStatusEl.textContent = state.table
       ? (state.table.status || 'Tersedia')
@@ -429,30 +468,52 @@ $safeQr = Security::e($initialQrToken ?? '');
   function renderNav() {
     navEl.textContent = '';
     var count = cartCount();
+    var showBar = state.page === 'menu' && count > 0;
+    var showBadge = count > 0 && !showBar;
+    var badgeText = count > 99 ? '99+' : String(count);
+
+    var inner = el('div', { class: 'cust-bottom-nav-inner' });
     [
-      ['menu', 'Menu'],
-      ['cart', 'Keranjang' + (count ? ' (' + count + ')' : '')],
-      ['status', 'Status'],
-    ].forEach(function (pair) {
-      var key = pair[0];
-      var label = pair[1];
-      var icName = key === 'menu' ? 'Menu' : (key === 'cart' ? 'Keranjang' : 'Status');
-      navEl.appendChild(el('button', {
-        class: state.page === key ? 'b on' : 'b',
+      ['menu', 'Menu', 'Menu'],
+      ['cart', 'Keranjang', 'Keranjang'],
+      ['status', 'Riwayat', 'Status'],
+    ].forEach(function (item) {
+      var key = item[0];
+      var label = item[1];
+      var icName = item[2];
+      var isActive = state.page === key || (key === 'cart' && state.page === 'confirm');
+      var iconWrap = el('span', { class: 'nav-ic-wrap' }, [svgEl(iconPath(icName))]);
+      if (key === 'cart') {
+        var cartBadge = el('span', {
+          class: 'nav-cart-badge',
+          text: badgeText,
+          'aria-label': String(count) + ' item di keranjang',
+        });
+        cartBadge.hidden = !showBadge;
+        iconWrap.appendChild(cartBadge);
+      }
+
+      inner.appendChild(el('button', {
+        class: isActive ? 'cust-nav-btn is-active' : 'cust-nav-btn',
         type: 'button',
+        'aria-current': isActive ? 'page' : false,
         onClick: function () {
           state.page = key;
           state.msg = '';
           render();
           if (key === 'status' && state.table) loadStatusAndNotifs();
         },
-      }, [svgEl(iconPath(icName)), label]));
+      }, [
+        iconWrap,
+        el('span', { class: 'nav-lbl', text: label }),
+      ]));
     });
+    navEl.appendChild(inner);
 
-    var showBar = state.page === 'menu' && count > 0;
-    cartBar.style.display = showBar ? '' : 'none';
+    appEl.classList.toggle('has-cartbar', showBar);
+    cartBar.hidden = !showBar;
     if (showBar) {
-      cartBarText.textContent = 'Lihat keranjang (' + count + ') · ' + rp(cartTotal());
+      cartBarText.textContent = count + ' item · ' + rp(cartTotal());
     }
   }
 
@@ -537,10 +598,10 @@ $safeQr = Security::e($initialQrToken ?? '');
         makeThumb(m),
         el('strong', { text: m.name }),
         el('div', { class: 'm', text: m.description || '' }),
-        el('div', { class: 'row sp' }, [
-          el('strong', { style: 'color: var(--pink)', text: rp(m.price_int) }),
+        el('div', { class: 'row sp menu-price-row' }, [
+          el('strong', { class: 'menu-price', style: 'color: var(--pink)', text: rp(m.price_int) }),
           el('button', {
-            class: 'b p',
+            class: unavailable ? 'b p menu-act-btn is-unavailable' : 'b p menu-act-btn',
             type: 'button',
             disabled: unavailable,
             onClick: function () {
@@ -555,7 +616,7 @@ $safeQr = Security::e($initialQrToken ?? '');
               state.msg = '';
               render();
             },
-          }, [svgEl(IC.Plus), unavailable ? 'Habis' : 'Pilih']),
+          }, unavailable ? ['Habis'] : [svgEl(IC.Plus), 'Pilih']),
         ]),
       ]));
     });
@@ -946,7 +1007,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 
       (o.logs || []).forEach(function (lg) {
         card.appendChild(el('div', { class: 'm' }, [
-          svgEl(IC.Status),
+          svgEl(IC.Clock),
           ' ' + lg.to_status + ' — ' + api.formatTime(lg.created_at),
         ]));
       });
