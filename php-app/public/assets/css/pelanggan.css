@@ -726,3 +726,20 @@ body{margin:0}
   border-color:#9E3333;
 }
 
+/* Global: sembunyikan tampilan scrollbar vertikal & horizontal tanpa menonaktifkan scroll */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+

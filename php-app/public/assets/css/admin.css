@@ -3687,7 +3687,7 @@ body.admin-app[data-theme="dark"] .dash-kpi-featured {
   min-width: 0;
   overflow-x: auto;
   overflow-y: visible;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .dash-chart-gridlines {
@@ -4925,6 +4925,23 @@ body.admin-app[data-theme="dark"] .settings-cat-btn.is-active {
 
 .staff-photo-error[hidden] {
   display: none;
+}
+
+/* Global: sembunyikan tampilan scrollbar vertikal & horizontal tanpa menonaktifkan scroll */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
 }
 
 
