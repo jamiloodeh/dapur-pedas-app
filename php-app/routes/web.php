@@ -321,17 +321,42 @@ return static function (string $method, string $path, array $appConfig): never {
         ],
     ];
 
-    $resolveRestaurantName = static function () use ($settingsRepository): string {
+    $resolveRestaurantBrand = static function () use ($settingsRepository): array {
         $name = 'Dapur Pedas';
+        $logoPath = null;
+        $logoUrl = null;
         try {
             $settings = $settingsRepository->getRestaurantSettings();
-            if ($settings !== null && trim((string) ($settings['name'] ?? '')) !== '') {
-                $name = (string) $settings['name'];
+            if ($settings !== null) {
+                if (trim((string) ($settings['name'] ?? '')) !== '') {
+                    $name = (string) $settings['name'];
+                }
+                $rawLogo = isset($settings['logo_path']) ? trim((string) $settings['logo_path']) : '';
+                if ($rawLogo !== '' && preg_match('#^/assets/images/logo/([a-f0-9]{32}\.(?:jpg|png|webp))$#', $rawLogo, $matches) === 1) {
+                    $publicRoot = realpath(APP_ROOT . '/public');
+                    $logoDir = $publicRoot !== false ? realpath($publicRoot . '/assets/images/logo') : false;
+                    $candidate = $logoDir !== false ? realpath($logoDir . DIRECTORY_SEPARATOR . $matches[1]) : false;
+                    if (
+                        $publicRoot !== false
+                        && $logoDir !== false
+                        && $candidate !== false
+                        && str_starts_with($logoDir, $publicRoot . DIRECTORY_SEPARATOR)
+                        && str_starts_with($candidate, $logoDir . DIRECTORY_SEPARATOR)
+                        && is_file($candidate)
+                    ) {
+                        $logoPath = $rawLogo;
+                        $logoUrl = $rawLogo . '?v=' . (int) filemtime($candidate);
+                    }
+                }
             }
         } catch (\Throwable) {
-            // Gunakan nama fallback aman apabila koneksi database atau skema belum tersedia.
+            // Gunakan fallback aman apabila koneksi database atau skema belum tersedia.
         }
-        return $name;
+        return [
+            'name' => $name,
+            'logo_path' => $logoPath,
+            'logo_url' => $logoUrl,
+        ];
     };
 
     if ($method === 'GET' && $normalizedPath === '/login') {
@@ -358,7 +383,9 @@ return static function (string $method, string $path, array $appConfig): never {
         header('Content-Type: text/html; charset=utf-8');
 
         $csrfToken = Security::csrfToken();
-        $restaurantName = $resolveRestaurantName();
+        $restaurantBrand = $resolveRestaurantBrand();
+        $restaurantName = $restaurantBrand['name'];
+        $restaurantLogoUrl = $restaurantBrand['logo_url'];
         require $viewPath;
         exit;
     }
@@ -394,7 +421,9 @@ return static function (string $method, string $path, array $appConfig): never {
         header('Content-Type: text/html; charset=utf-8');
 
         $csrfToken = Security::csrfToken();
-        $restaurantName = $resolveRestaurantName();
+        $restaurantBrand = $resolveRestaurantBrand();
+        $restaurantName = $restaurantBrand['name'];
+        $restaurantLogoUrl = $restaurantBrand['logo_url'];
         $workspaceTitle = $routeMeta['title'];
         $workspaceDescription = $routeMeta['description'];
         $ownWorkspaceUrl = $roleHomeMap[$userRole] ?? '/login';
@@ -412,23 +441,17 @@ return static function (string $method, string $path, array $appConfig): never {
         }
 
         Security::sendSecurityHeaders();
+        header('Cache-Control: no-store');
         http_response_code(200);
         header('Content-Type: text/html; charset=utf-8');
 
         $csrfToken = Security::csrfToken();
-        $restaurantName = 'Dapur Pedas';
+        $restaurantBrand = $resolveRestaurantBrand();
+        $restaurantName = $restaurantBrand['name'];
+        $restaurantLogoUrl = $restaurantBrand['logo_url'];
         $initialQrToken = isset($_GET['qr']) && is_string($_GET['qr'])
             ? trim($_GET['qr'])
             : (isset($_GET['qr_token']) && is_string($_GET['qr_token']) ? trim($_GET['qr_token']) : '');
-
-        try {
-            $settings = $settingsRepository->getRestaurantSettings();
-            if ($settings !== null && trim((string) ($settings['name'] ?? '')) !== '') {
-                $restaurantName = (string) $settings['name'];
-            }
-        } catch (\Throwable) {
-            // Gunakan nama fallback aman apabila koneksi database atau skema belum tersedia.
-        }
 
         require $viewPath;
         exit;

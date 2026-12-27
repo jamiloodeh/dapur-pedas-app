@@ -9,9 +9,13 @@ use App\Helpers\Security;
  *
  * @var string $csrfToken
  * @var string $restaurantName
+ * @var string|null $restaurantLogoUrl
  * @var array<string, mixed> $currentUser
  */
 $safeRestaurant = Security::e($restaurantName ?? 'Dapur Pedas');
+$rawLogoUrl = isset($restaurantLogoUrl) && is_string($restaurantLogoUrl) ? trim($restaurantLogoUrl) : '';
+$hasRestaurantLogo = $rawLogoUrl !== '';
+$safeLogoUrl = Security::e($rawLogoUrl);
 $safeCsrf = Security::e($csrfToken ?? '');
 $safeUserName = Security::e((string) ($currentUser['name'] ?? 'Admin'));
 $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
@@ -44,8 +48,11 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
 
     <aside id="sidebar" class="sidebar glass-surface no-print" aria-label="Navigasi Admin">
         <div class="sidebar-brand">
-            <span class="brand-mark" aria-hidden="true">
-                <svg class="icon" viewBox="0 0 24 24">
+            <span id="sidebar-brand-mark" class="brand-mark<?= $hasRestaurantLogo ? ' has-logo' : '' ?>">
+                <img id="sidebar-brand-logo" class="brand-logo" data-brand-logo
+                    alt="Logo <?= $safeRestaurant ?>"<?= $hasRestaurantLogo ? ' src="' . $safeLogoUrl . '"' : ' hidden' ?>>
+                <svg id="sidebar-brand-fallback" class="icon brand-fallback" data-brand-fallback aria-hidden="true"
+                    viewBox="0 0 24 24"<?= $hasRestaurantLogo ? ' hidden' : '' ?>>
                     <path
                         d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4">
                     </path>
@@ -1210,7 +1217,7 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
     </aside>
 
     <script src="/assets/js/qrcode.js" defer></script>
-    <script src="/assets/js/api-client.js" defer></script>
+    <script src="/assets/js/api-client.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/api-client.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/api-client.js') : 1 ?>" defer></script>
     <script src="/assets/js/pull-to-refresh.js" defer></script>
     <script src="/assets/js/toast.js" defer></script>
     <script src="/assets/js/admin.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/admin.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/admin.js') : 1 ?>" defer></script>

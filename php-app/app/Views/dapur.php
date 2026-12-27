@@ -9,9 +9,13 @@ use App\Helpers\Security;
  *
  * @var string $csrfToken
  * @var string $restaurantName
+ * @var string|null $restaurantLogoUrl
  * @var array<string, mixed> $currentUser
  */
 $safeRestaurant = Security::e($restaurantName ?? 'Dapur Pedas');
+$rawLogoUrl = isset($restaurantLogoUrl) && is_string($restaurantLogoUrl) ? trim($restaurantLogoUrl) : '';
+$hasRestaurantLogo = $rawLogoUrl !== '';
+$safeLogoUrl = Security::e($rawLogoUrl);
 $safeCsrf = Security::e($csrfToken ?? '');
 $safeUserName = Security::e((string) ($currentUser['name'] ?? 'Staf Dapur'));
 $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
@@ -39,8 +43,11 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
 
     <aside id="sidebar" class="sidebar glass-surface" aria-label="Navigasi Dapur">
         <div class="sidebar-brand">
-            <span class="brand-mark" aria-hidden="true">
-                <svg class="icon" viewBox="0 0 24 24">
+            <span class="brand-mark<?= $hasRestaurantLogo ? ' has-logo' : '' ?>">
+                <img class="brand-logo" data-brand-logo
+                    alt="Logo <?= $safeRestaurant ?>"<?= $hasRestaurantLogo ? ' src="' . $safeLogoUrl . '"' : ' hidden' ?>>
+                <svg class="icon brand-fallback" data-brand-fallback aria-hidden="true"
+                    viewBox="0 0 24 24"<?= $hasRestaurantLogo ? ' hidden' : '' ?>>
                     <path
                         d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z">
                     </path>
@@ -387,7 +394,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
         </div>
     </aside>
 
-    <script src="/assets/js/api-client.js" defer></script>
+    <script src="/assets/js/api-client.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/api-client.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/api-client.js') : 1 ?>" defer></script>
     <script src="/assets/js/pull-to-refresh.js" defer></script>
     <script src="/assets/js/toast.js" defer></script>
     <script src="/assets/js/dapur.js?v=<?= filemtime(__DIR__ . '/../../public/assets/js/dapur.js') ?>" defer></script>

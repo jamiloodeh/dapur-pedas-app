@@ -129,6 +129,9 @@
   var closeNavBtn = document.getElementById('close-nav-btn');
   var collapseNavBtn = document.getElementById('collapse-nav-btn');
   var collapseNavLabelEl = document.getElementById('collapse-nav-label');
+  var sidebarBrandMarkEl = document.getElementById('sidebar-brand-mark');
+  var sidebarBrandLogoEl = document.getElementById('sidebar-brand-logo');
+  var sidebarBrandFallbackEl = document.getElementById('sidebar-brand-fallback');
   var sidebarBrandNameEl = document.getElementById('sidebar-brand-name');
   var sidebarUserNameEl = document.getElementById('sidebar-user-name');
   var pageTitleEl = document.getElementById('page-title');
@@ -3807,7 +3810,31 @@
     if (!nameVal) return;
     state.restaurantName = String(nameVal);
     if (sidebarBrandNameEl) sidebarBrandNameEl.textContent = state.restaurantName;
+    if (sidebarBrandLogoEl) sidebarBrandLogoEl.setAttribute('alt', 'Logo ' + state.restaurantName);
     bodyEl.setAttribute('data-restaurant', state.restaurantName);
+  }
+
+  function applyRestaurantLogoToChrome(rawLogoPath, bustCache) {
+    if (!sidebarBrandMarkEl || !sidebarBrandLogoEl || !sidebarBrandFallbackEl) return;
+    var cleanPath = rawLogoPath && typeof rawLogoPath === 'string' ? rawLogoPath.trim() : '';
+    var isValidLogo = /^\/assets\/images\/logo\/[a-f0-9]{32}\.(?:jpg|png|webp)$/.test(cleanPath);
+    if (isValidLogo) {
+      var nextSrc = bustCache ? (cleanPath + '?v=' + Date.now()) : cleanPath;
+      var currentSrc = sidebarBrandLogoEl.getAttribute('src') || '';
+      var currentBase = currentSrc.split('?')[0];
+      if (bustCache || currentBase !== cleanPath || sidebarBrandLogoEl.hidden) {
+        sidebarBrandLogoEl.setAttribute('src', nextSrc);
+      }
+      sidebarBrandLogoEl.setAttribute('alt', 'Logo ' + (state.restaurantName || 'Restoran'));
+      sidebarBrandLogoEl.hidden = false;
+      sidebarBrandFallbackEl.hidden = true;
+      sidebarBrandMarkEl.classList.add('has-logo');
+    } else {
+      sidebarBrandLogoEl.hidden = true;
+      sidebarBrandLogoEl.removeAttribute('src');
+      sidebarBrandFallbackEl.hidden = false;
+      sidebarBrandMarkEl.classList.remove('has-logo');
+    }
   }
 
   function syncSettingsInputsFromState(data) {
@@ -3883,6 +3910,7 @@
         if (state.settings.name) {
           applyRestaurantNameToChrome(state.settings.name);
         }
+        applyRestaurantLogoToChrome(state.settings.logo_path || null, false);
         switchSettingsCategory(state.settingsCategory);
         settingsLoadingEl.hidden = true;
         settingsContentEl.hidden = false;
@@ -4460,6 +4488,7 @@
         state.settings = res.data || state.settings || {};
         state.lastFetchedAt.settings = Date.now();
         clearStagedLogo();
+        applyRestaurantLogoToChrome(state.settings.logo_path || null, true);
         showToast('Logo restoran berhasil disimpan.');
       } catch (_err) {
         setInlineAlert(logoAlertEl, 'Gangguan jaringan saat mengunggah logo restoran.');
@@ -4491,6 +4520,7 @@
               state.settings = res.data || Object.assign({}, state.settings || {}, { logo_path: null });
               state.lastFetchedAt.settings = Date.now();
               clearStagedLogo();
+              applyRestaurantLogoToChrome(null, false);
               showToast('Logo restoran berhasil dihapus.');
             }
             return res;

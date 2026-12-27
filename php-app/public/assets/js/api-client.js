@@ -82,11 +82,46 @@
     return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
   }
 
+  function showBrandFallback(img) {
+    if (!img) return;
+    img.hidden = true;
+    img.removeAttribute('src');
+    var wrap = img.closest ? img.closest('.brand-mark, .cust-brand-mark') : img.parentElement;
+    if (wrap) {
+      wrap.classList.remove('has-logo');
+      var fallback = wrap.querySelector('[data-brand-fallback]');
+      if (fallback) fallback.hidden = false;
+    }
+  }
+
+  function bindBrandLogoFallback() {
+    var imgs = document.querySelectorAll('img[data-brand-logo]');
+    Array.prototype.forEach.call(imgs, function (img) {
+      if (img.dataset.logoFallbackBound === '1') return;
+      img.dataset.logoFallbackBound = '1';
+      img.addEventListener('error', function () {
+        if (!img.hidden && img.getAttribute('src')) {
+          showBrandFallback(img);
+        }
+      });
+      if (!img.hidden && img.getAttribute('src') && img.complete && img.naturalWidth === 0) {
+        showBrandFallback(img);
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bindBrandLogoFallback);
+  } else {
+    bindBrandLogoFallback();
+  }
+
   global.RestoApi = {
     request: request,
     get: function (url) { return request(url, { method: 'GET' }); },
     post: function (url, body) { return request(url, { method: 'POST', body: body }); },
     formatRupiah: formatRupiah,
     formatTime: formatTime,
+    showBrandFallback: showBrandFallback,
   };
 })(window);

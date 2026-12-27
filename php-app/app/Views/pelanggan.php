@@ -6,8 +6,12 @@ use App\Helpers\Security;
 
 /** @var string $csrfToken */
 /** @var string $restaurantName */
+/** @var string|null $restaurantLogoUrl */
 /** @var string $initialQrToken */
 $safeRestoName = Security::e($restaurantName ?? 'Dapur Pedas');
+$rawLogoUrl = isset($restaurantLogoUrl) && is_string($restaurantLogoUrl) ? trim($restaurantLogoUrl) : '';
+$hasRestaurantLogo = $rawLogoUrl !== '';
+$safeLogoUrl = Security::e($rawLogoUrl);
 $safeCsrf = Security::e($csrfToken ?? '');
 $safeQr = Security::e($initialQrToken ?? '');
 ?><!doctype html>
@@ -18,7 +22,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="<?= $safeCsrf ?>">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&amp;display=swap">
-<link rel="stylesheet" href="/assets/css/pelanggan.css">
+<link rel="stylesheet" href="/assets/css/pelanggan.css?v=<?= is_file(__DIR__ . '/../../public/assets/css/pelanggan.css') ? (int) filemtime(__DIR__ . '/../../public/assets/css/pelanggan.css') : 1 ?>">
 <link rel="stylesheet" href="/assets/css/pull-to-refresh.css">
 <link rel="stylesheet" href="/assets/css/toast.css">
 </head>
@@ -27,8 +31,18 @@ $safeQr = Security::e($initialQrToken ?? '');
 <header class="g" style="position: sticky; top: 0; z-index: 20; padding: 12px 16px">
   <div class="row sp header-inner" style="max-width: 1040px; margin: 0 auto">
     <div class="header-brand">
-      <strong id="restoName" style="font-size: 18px"><?= $safeRestoName ?></strong>
-      <div class="m"><span class="ocr" id="tableCode">Meja —</span> · <span id="tableStatus">Memuat…</span></div>
+      <span class="cust-brand-mark<?= $hasRestaurantLogo ? ' has-logo' : '' ?>">
+        <img class="brand-logo" data-brand-logo
+          alt="Logo <?= $safeRestoName ?>"<?= $hasRestaurantLogo ? ' src="' . $safeLogoUrl . '"' : ' hidden' ?>>
+        <svg class="brand-fallback" data-brand-fallback aria-hidden="true"
+          viewBox="0 0 24 24"<?= $hasRestaurantLogo ? ' hidden' : '' ?>>
+          <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path>
+        </svg>
+      </span>
+      <div class="header-brand-copy">
+        <strong id="restoName" style="font-size: 18px"><?= $safeRestoName ?></strong>
+        <div class="m"><span class="ocr" id="tableCode">Meja —</span> · <span id="tableStatus">Memuat…</span></div>
+      </div>
     </div>
     <div class="header-actions">
       <div class="notif-anchor">
@@ -70,7 +84,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 <nav id="bottomNav" class="g" aria-label="Navigasi" style="position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; border-radius: 20px; white-space: nowrap; z-index: 2"></nav>
 </div>
 
-<script src="/assets/js/api-client.js"></script>
+<script src="/assets/js/api-client.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/api-client.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/api-client.js') : 1 ?>"></script>
 <script src="/assets/js/pull-to-refresh.js"></script>
 <script src="/assets/js/toast.js"></script>
 <script>
