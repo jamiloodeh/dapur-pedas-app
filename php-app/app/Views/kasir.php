@@ -19,6 +19,23 @@ $safeLogoUrl = Security::e($rawLogoUrl);
 $safeCsrf = Security::e($csrfToken ?? '');
 $safeUserName = Security::e((string) ($currentUser['name'] ?? 'Staf Kasir'));
 $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
+$rawNameParts = preg_split('/\s+/', trim((string) ($currentUser['name'] ?? 'Kasir'))) ?: ['K'];
+$userInitials = '';
+foreach (array_slice($rawNameParts, 0, 2) as $part) {
+    $userInitials .= mb_strtoupper(mb_substr($part, 0, 1));
+}
+$safeInitials = Security::e($userInitials !== '' ? $userInitials : 'K');
+$rawUserPhotoUrl = isset($currentUserPhotoUrl) && is_string($currentUserPhotoUrl)
+    ? trim($currentUserPhotoUrl)
+    : (isset($currentUser['photo_url']) && is_string($currentUser['photo_url']) ? trim($currentUser['photo_url']) : '');
+$hasUserPhoto = $rawUserPhotoUrl !== '';
+$safeUserPhotoUrl = Security::e($rawUserPhotoUrl);
+$userRoleKey = strtolower((string) ($currentUser['role'] ?? 'kasir'));
+$userRoleAvatarClass = match ($userRoleKey) {
+    'admin' => 'is-admin',
+    'dapur' => 'is-dapur',
+    default => 'is-kasir',
+};
 ?>
 <!doctype html>
 <html lang="id">
@@ -117,11 +134,12 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
 
         <div class="sidebar-footer">
             <div class="user-card">
-                <span class="user-avatar" aria-hidden="true">
-                    <svg class="icon" viewBox="0 0 24 24">
-                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
-                        <circle cx="12" cy="7" r="4"></circle>
-                    </svg>
+                <span class="user-avatar <?= $userRoleAvatarClass ?><?= $hasUserPhoto ? ' has-photo' : '' ?>"
+                    data-profile-avatar-wrap data-user-role="<?= $safeUserRole ?>">
+                    <img class="user-avatar-img" data-profile-avatar decoding="async"
+                        alt="Foto profil <?= $safeUserName ?>"<?= $hasUserPhoto ? ' src="' . $safeUserPhotoUrl . '"' : ' hidden' ?>>
+                    <span class="user-avatar-initials" data-profile-fallback
+                        aria-hidden="true"<?= $hasUserPhoto ? ' hidden' : '' ?>><?= $safeInitials ?></span>
                 </span>
                 <div class="user-meta">
                     <strong class="user-name"><?= $safeUserName ?></strong>
@@ -176,6 +194,16 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
                         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
                     </svg>
                 </button>
+
+                <div class="topbar-avatar <?= $userRoleAvatarClass ?><?= $hasUserPhoto ? ' has-photo' : '' ?>"
+                    data-profile-avatar-wrap data-user-role="<?= $safeUserRole ?>" role="img"
+                    aria-label="Profil <?= $safeUserName ?> (<?= $safeUserRole ?>)"
+                    title="<?= $safeUserName ?> · <?= $safeUserRole ?>">
+                    <img class="topbar-avatar-img" data-profile-avatar decoding="async"
+                        alt="Foto profil <?= $safeUserName ?>"<?= $hasUserPhoto ? ' src="' . $safeUserPhotoUrl . '"' : ' hidden' ?>>
+                    <span class="topbar-avatar-initials" data-profile-fallback
+                        aria-hidden="true"<?= $hasUserPhoto ? ' hidden' : '' ?>><?= $safeInitials ?></span>
+                </div>
             </div>
         </header>
 

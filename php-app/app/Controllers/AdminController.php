@@ -199,7 +199,8 @@ final class AdminController
 
     public function updateStaff(int $id): never
     {
-        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $adminUser = $this->auth->requireRole([User::ROLE_ADMIN]);
+        $adminUserId = (int) $adminUser['id'];
         $input = $this->readInputAndVerifyCsrf();
 
         $photoPath = null;
@@ -217,9 +218,19 @@ final class AdminController
 
         $removePhoto = filter_var($input['remove_photo'] ?? false, FILTER_VALIDATE_BOOL);
 
-        $this->guard(function () use ($id, $input, $photoPath, $removePhoto): array {
+        $this->guard(function () use ($id, $adminUserId, $input, $photoPath, $removePhoto): array {
             try {
-                return $this->admin->updateStaff($id, $input, $photoPath, $removePhoto);
+                $result = $this->admin->updateStaff($id, $input, $photoPath, $removePhoto);
+                if (!empty($result['ok']) && $id === $adminUserId && isset($result['data']) && is_array($result['data'])) {
+                    if (isset($result['data']['name']) && is_string($result['data']['name'])) {
+                        $this->auth->refreshCurrentUserName($id, $result['data']['name']);
+                    }
+                    if (array_key_exists('photo_path', $result['data'])) {
+                        $nextPhoto = is_string($result['data']['photo_path']) ? $result['data']['photo_path'] : null;
+                        $this->auth->refreshCurrentUserPhoto($id, $nextPhoto);
+                    }
+                }
+                return $result;
             } catch (\Throwable $e) {
                 if ($photoPath !== null) {
                     Upload::deleteStaffPhoto($photoPath);
@@ -231,9 +242,16 @@ final class AdminController
 
     public function deleteStaffPhoto(int $id): never
     {
-        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $adminUser = $this->auth->requireRole([User::ROLE_ADMIN]);
+        $adminUserId = (int) $adminUser['id'];
         $this->readInputAndVerifyCsrf();
-        $this->guard(fn (): array => $this->admin->removeStaffPhoto($id));
+        $this->guard(function () use ($id, $adminUserId): array {
+            $result = $this->admin->removeStaffPhoto($id);
+            if (!empty($result['ok']) && $id === $adminUserId) {
+                $this->auth->refreshCurrentUserPhoto($id, null);
+            }
+            return $result;
+        });
     }
 
     public function resetStaffPassword(int $id): never

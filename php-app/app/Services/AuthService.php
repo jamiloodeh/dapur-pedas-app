@@ -106,6 +106,9 @@ final class AuthService
             'username' => (string) ($user['username'] ?? ''),
             'role' => (string) $user['role'],
             'is_active' => (bool) ($user['is_active'] ?? true),
+            'photo_path' => isset($user['photo_path']) && is_string($user['photo_path']) && trim($user['photo_path']) !== ''
+                ? trim($user['photo_path'])
+                : null,
         ];
     }
 
@@ -130,6 +133,26 @@ final class AuthService
         }
 
         $user['name'] = $cleanName;
+        $_SESSION[self::SESSION_USER_KEY] = $user;
+    }
+
+    /**
+     * Memperbarui photo_path pada session pengguna yang sedang login
+     * agar perubahan foto oleh Admin langsung sinkron.
+     */
+    public function updateSessionUserPhoto(int $userId, ?string $photoPath): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return;
+        }
+
+        $user = $_SESSION[self::SESSION_USER_KEY] ?? null;
+        if (!is_array($user) || (int) ($user['id'] ?? 0) !== $userId) {
+            return;
+        }
+
+        $cleanPath = $photoPath !== null ? trim($photoPath) : '';
+        $user['photo_path'] = $cleanPath !== '' ? $cleanPath : null;
         $_SESSION[self::SESSION_USER_KEY] = $user;
     }
 

@@ -51,6 +51,11 @@ final class AuthMiddleware
         $this->auth->updateSessionUserName($userId, $name);
     }
 
+    public function refreshCurrentUserPhoto(int $userId, ?string $photoPath): void
+    {
+        $this->auth->updateSessionUserPhoto($userId, $photoPath);
+    }
+
     public static function requireCsrf(?string $token): void
     {
         if (!Security::verifyCsrfToken($token)) {

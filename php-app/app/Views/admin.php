@@ -25,6 +25,18 @@ foreach (array_slice($rawNameParts, 0, 2) as $part) {
     $userInitials .= mb_strtoupper(mb_substr($part, 0, 1));
 }
 $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
+$currentUserId = (int) ($currentUser['id'] ?? 0);
+$rawUserPhotoUrl = isset($currentUserPhotoUrl) && is_string($currentUserPhotoUrl)
+    ? trim($currentUserPhotoUrl)
+    : (isset($currentUser['photo_url']) && is_string($currentUser['photo_url']) ? trim($currentUser['photo_url']) : '');
+$hasUserPhoto = $rawUserPhotoUrl !== '';
+$safeUserPhotoUrl = Security::e($rawUserPhotoUrl);
+$userRoleKey = strtolower((string) ($currentUser['role'] ?? 'admin'));
+$userRoleAvatarClass = match ($userRoleKey) {
+    'admin' => 'is-admin',
+    'kasir' => 'is-kasir',
+    default => 'is-dapur',
+};
 ?>
 <!doctype html>
 <html lang="id">
@@ -43,7 +55,7 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
     <link rel="stylesheet" href="/assets/css/toast.css">
 </head>
 
-<body class="admin-app" data-theme="light" data-restaurant="<?= $safeRestaurant ?>">
+<body class="admin-app" data-theme="light" data-restaurant="<?= $safeRestaurant ?>" data-user-id="<?= $currentUserId ?>">
     <div id="nav-scrim" class="scrim no-print" hidden></div>
 
     <aside id="sidebar" class="sidebar glass-surface no-print" aria-label="Navigasi Admin">
@@ -181,11 +193,12 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
 
         <div class="sidebar-footer">
             <div class="user-card">
-                <span class="user-avatar" aria-hidden="true">
-                    <svg class="icon" viewBox="0 0 24 24">
-                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
-                        <circle cx="12" cy="7" r="4"></circle>
-                    </svg>
+                <span class="user-avatar <?= $userRoleAvatarClass ?><?= $hasUserPhoto ? ' has-photo' : '' ?>"
+                    data-profile-avatar-wrap data-user-role="<?= $safeUserRole ?>">
+                    <img class="user-avatar-img" data-profile-avatar decoding="async"
+                        alt="Foto profil <?= $safeUserName ?>"<?= $hasUserPhoto ? ' src="' . $safeUserPhotoUrl . '"' : ' hidden' ?>>
+                    <span class="user-avatar-initials" data-profile-fallback
+                        aria-hidden="true"<?= $hasUserPhoto ? ' hidden' : '' ?>><?= $safeInitials ?></span>
                 </span>
                 <div class="user-meta">
                     <strong id="sidebar-user-name" class="user-name"><?= $safeUserName ?></strong>
@@ -250,10 +263,15 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
                     </svg>
                 </button>
 
-                <button type="button" id="topbar-profile-btn" class="topbar-avatar-btn"
+                <button type="button" id="topbar-profile-btn"
+                    class="topbar-avatar-btn <?= $userRoleAvatarClass ?><?= $hasUserPhoto ? ' has-photo' : '' ?>"
+                    data-profile-avatar-wrap data-user-role="<?= $safeUserRole ?>"
                     aria-label="Profil <?= $safeUserName ?> (<?= $safeUserRole ?>)"
                     title="<?= $safeUserName ?> · <?= $safeUserRole ?>">
-                    <span><?= $safeInitials ?></span>
+                    <img class="topbar-avatar-img" data-profile-avatar decoding="async"
+                        alt="Foto profil <?= $safeUserName ?>"<?= $hasUserPhoto ? ' src="' . $safeUserPhotoUrl . '"' : ' hidden' ?>>
+                    <span class="topbar-avatar-initials" data-profile-fallback
+                        aria-hidden="true"<?= $hasUserPhoto ? ' hidden' : '' ?>><?= $safeInitials ?></span>
                 </button>
             </div>
         </header>
@@ -710,7 +728,7 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
                 </div>
 
                 <div class="rgw">
-                    <div id="tables-grid" class="rg m"></div>
+                    <div id="tables-grid" class="rg m rg-tables"></div>
                 </div>
             </section>
 
@@ -767,7 +785,7 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
                 </div>
 
                 <div class="rgw">
-                    <div id="staff-grid" class="rg m"></div>
+                    <div id="staff-grid" class="rg m rg-staff"></div>
                 </div>
             </section>
 

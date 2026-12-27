@@ -12,6 +12,7 @@ use App\Helpers\LoginRateLimiter;
 use App\Helpers\OrderRateLimiter;
 use App\Helpers\Response;
 use App\Helpers\Security;
+use App\Helpers\Upload;
 use App\Middleware\AuthMiddleware;
 use App\Models\User;
 use App\Repositories\MySQL\Database;
@@ -362,6 +363,46 @@ return static function (string $method, string $path, array $appConfig): never {
         ];
     };
 
+    $resolveCurrentUserProfile = static function (array $sessionUser) use ($userRepository, $authService): array {
+        $userId = (int) ($sessionUser['id'] ?? 0);
+        $name = (string) ($sessionUser['name'] ?? '');
+        $username = (string) ($sessionUser['username'] ?? '');
+        $role = (string) ($sessionUser['role'] ?? '');
+        $isActive = (bool) ($sessionUser['is_active'] ?? true);
+        $rawPhotoPath = isset($sessionUser['photo_path']) && is_string($sessionUser['photo_path'])
+            ? trim($sessionUser['photo_path'])
+            : '';
+        $photoPath = $rawPhotoPath !== '' ? $rawPhotoPath : null;
+
+        if ($userId > 0) {
+            try {
+                $fresh = $userRepository->findById($userId);
+                if ($fresh !== null) {
+                    $name = $fresh->name;
+                    $username = $fresh->username;
+                    $photoPath = $fresh->photoPath !== null && trim($fresh->photoPath) !== ''
+                        ? trim($fresh->photoPath)
+                        : null;
+                    $authService->updateSessionUserName($userId, $name);
+                    $authService->updateSessionUserPhoto($userId, $photoPath);
+                }
+            } catch (\Throwable) {
+                // Gunakan data session apabila database sementara tidak terjangkau.
+            }
+        }
+
+        $photoUrl = Upload::resolveStaffPhotoUrl($photoPath);
+        return [
+            'id' => $userId,
+            'name' => $name,
+            'username' => $username,
+            'role' => $role,
+            'is_active' => $isActive,
+            'photo_path' => $photoPath,
+            'photo_url' => $photoUrl,
+        ];
+    };
+
     if ($method === 'GET' && $normalizedPath === '/login') {
         $currentUser = $authService->currentUser();
         if ($currentUser !== null) {
@@ -424,6 +465,8 @@ return static function (string $method, string $path, array $appConfig): never {
         header('Content-Type: text/html; charset=utf-8');
 
         $csrfToken = Security::csrfToken();
+        $currentUser = $resolveCurrentUserProfile($currentUser);
+        $currentUserPhotoUrl = $currentUser['photo_url'] ?? null;
         $restaurantBrand = $resolveRestaurantBrand();
         $restaurantName = $restaurantBrand['name'];
         $restaurantLogoUrl = $restaurantBrand['logo_url'];

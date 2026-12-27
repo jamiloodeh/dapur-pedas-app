@@ -933,7 +933,7 @@
     qr.make();
 
     var moduleCount = qr.getModuleCount();
-    var margin = 2;
+    var margin = 3;
     var size = moduleCount + margin * 2;
     var pathParts = [];
 
@@ -960,7 +960,7 @@
 
     var path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', pathParts.join(''));
-    path.setAttribute('fill', '#171923');
+    path.setAttribute('fill', '#000000');
     svg.appendChild(path);
 
     return svg;
@@ -3213,12 +3213,17 @@
 
         var wrap = createEl('div', 'rw');
         var card = createEl('article', 'rk menu rk-meja rk-bg-table');
-        card.appendChild(buildRkBadge(badgeCls, String(tbl.status || '-')));
-        card.appendChild(buildRkEditBtn('Edit Meja ' + code, function () { openTableForm(tbl); }));
 
-        var qrBox = createEl('div', 'rk-mid rk-qr');
+        var topRow = createEl('div', 'rk-meja-top');
+        topRow.appendChild(buildRkBadge(badgeCls, String(tbl.status || '-')));
+        topRow.appendChild(buildRkEditBtn('Edit Meja ' + code, function () { openTableForm(tbl); }));
+        card.appendChild(topRow);
+
+        var qrStage = createEl('div', 'rk-qr-stage');
+        var qrBox = createEl('div', 'rk-qr');
         qrBox.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
-        card.appendChild(qrBox);
+        qrStage.appendChild(qrBox);
+        card.appendChild(qrStage);
 
         var bd = createEl('div', 'rk-bd');
         var hd = createEl('div', 'rk-hd');
@@ -3412,6 +3417,7 @@
       img.className = 'staff-avatar-img';
       img.setAttribute('src', photoUrl);
       img.setAttribute('alt', 'Foto profil ' + name);
+      img.decoding = 'async';
       fallback.hidden = true;
       img.addEventListener('error', function () {
         img.remove();
@@ -3493,7 +3499,7 @@
         }
 
         var wrap = createEl('div', 'rw');
-        var card = createEl('article', 'rk menu ' + rkBgClassForRole(role));
+        var card = createEl('article', 'rk menu rk-staff ' + rkBgClassForRole(role));
         card.appendChild(buildStaffAvatar(user, 'staff-card-avatar'));
         card.appendChild(createEl('div', 'rk-fade rk-fade-p'));
         card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
@@ -3746,6 +3752,21 @@
         var res = await postFormData(url, fd, false);
         if (res.ok) {
           revokePreviewUrl();
+          var currentUserId = Number(bodyEl.getAttribute('data-user-id') || 0);
+          if (res.data && currentUserId > 0 && Number(res.data.id) === currentUserId) {
+            var nextName = String(res.data.name || '');
+            var nextRole = String(res.data.role || 'Admin');
+            var nextPhotoUrl = getStaffPhotoUrl(res.data);
+            if (nextName && sidebarUserNameEl) {
+              sidebarUserNameEl.textContent = nextName;
+            }
+            if (nextName && profNameInput) {
+              profNameInput.value = nextName;
+            }
+            if (window.RestoApi && typeof window.RestoApi.syncProfileAvatars === 'function') {
+              window.RestoApi.syncProfileAvatars(nextPhotoUrl, nextName, nextRole, false);
+            }
+          }
           showToast(isEdit ? 'Data staf diperbarui.' : 'Akun staf baru berhasil dibuat.');
           await fetchStaff(true, true);
         }
@@ -4901,11 +4922,8 @@
         var updatedName = String(res.data.name);
         profNameInput.value = updatedName;
         sidebarUserNameEl.textContent = updatedName;
-        if (topbarProfileBtn) {
-          var parts = updatedName.trim().split(/\s+/).slice(0, 2);
-          var initials = parts.map(function (pt) { return pt.charAt(0).toUpperCase(); }).join('') || 'A';
-          var spanEl = topbarProfileBtn.querySelector('span');
-          if (spanEl) spanEl.textContent = initials;
+        if (window.RestoApi && typeof window.RestoApi.syncProfileAvatars === 'function') {
+          window.RestoApi.syncProfileAvatars(null, updatedName, null, true);
         }
         renderReceiptPreview();
       }
