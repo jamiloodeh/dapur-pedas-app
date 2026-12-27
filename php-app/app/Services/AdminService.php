@@ -28,9 +28,19 @@ final class AdminService
     /** @return array<string, mixed> */
     public function listAllCatalog(): array
     {
+        $menus = $this->catalog->listMenus(false);
+        $menuIds = array_map(static fn (array $m): int => (int) ($m['id'] ?? 0), $menus);
+        $latestLogs = $this->catalog->listLatestMenuAvailabilityLogs($menuIds);
+        foreach ($menus as &$menu) {
+            $menuId = (int) ($menu['id'] ?? 0);
+            $menu['is_sold_out'] = (bool) ($menu['is_sold_out'] ?? false);
+            $menu['last_availability_change'] = $latestLogs[$menuId] ?? null;
+        }
+        unset($menu);
+
         return [
             'categories' => $this->catalog->listCategories(false),
-            'menus' => $this->catalog->listMenus(false),
+            'menus' => $menus,
             'spice_levels' => $this->catalog->listSpiceLevels(false),
             'addons' => $this->catalog->listAddons(false),
         ];

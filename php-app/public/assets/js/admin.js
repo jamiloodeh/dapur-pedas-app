@@ -2257,6 +2257,7 @@
       enterClass: 'is-entering',
       keyFn: function (menu) { return String(menu.id); },
       sigFn: function (menu) {
+        var lastLog = menu.last_availability_change || null;
         return JSON.stringify([
           isList ? 'list' : 'card',
           menu.name || '-',
@@ -2265,6 +2266,8 @@
           Number(menu.price_int || 0),
           menu.description || '',
           Boolean(menu.is_active),
+          Boolean(menu.is_sold_out),
+          lastLog ? String(lastLog.changed_at || '') + '|' + String(lastLog.changed_by_name || '') : '',
           menu.image_path || '',
         ]);
       },
@@ -2272,7 +2275,9 @@
         var menuTitle = String(menu.name || '-');
         var catName = categoryNameById(menu.category_id);
         var isActive = Boolean(menu.is_active);
+        var isSoldOut = Boolean(menu.is_sold_out);
         var hasPhoto = isSafeImageUrl(menu.image_path);
+        var lastChangeText = formatAvailabilityChange(menu.last_availability_change);
 
         var confirmDelete = function () {
           openConfirmDialog(
@@ -2307,14 +2312,29 @@
           var info = createEl('div', 'admin-list-info');
           info.appendChild(createEl('h3', 'admin-list-title', menuTitle));
           info.appendChild(createEl('span', 'admin-list-sub', catName + (menu.description ? ' · ' + menu.description : '')));
+          if (lastChangeText) {
+            info.appendChild(createEl('span', 'admin-stock-meta', lastChangeText));
+          }
           row.appendChild(info);
 
           var meta = createEl('div', 'admin-list-meta');
           meta.appendChild(createEl('span', 'admin-list-price', formatRupiah(menu.price_int || 0)));
           meta.appendChild(createEl('span', isActive ? 'pill pill-ok' : 'pill pill-off', isActive ? 'Aktif' : 'Nonaktif'));
+          if (isActive) {
+            meta.appendChild(createEl('span', isSoldOut ? 'pill pill-err' : 'pill pill-stock-ok', isSoldOut ? 'Habis' : 'Tersedia'));
+          }
           row.appendChild(meta);
 
           var lActions = createEl('div', 'admin-list-actions');
+          var lStock = createEl(
+            'button',
+            'btn btn-sm ' + (isSoldOut ? 'btn-stock-available' : 'btn-stock-soldout'),
+            isSoldOut ? 'Tandai Tersedia' : 'Tandai Habis'
+          );
+          lStock.type = 'button';
+          lStock.addEventListener('click', function () { toggleMenuSoldOut(menu, lStock); });
+          lActions.appendChild(lStock);
+
           var lEdit = createEl('button', 'btn btn-secondary btn-sm');
           lEdit.type = 'button';
           lEdit.appendChild(createIcon(ICONS.edit, 'icon-sm'));
@@ -2340,7 +2360,7 @@
 
         var artType = classifyMenuArt(menu);
         var wrap = createEl('div', 'rw');
-        var card = createEl('article', 'rk menu ' + (hasPhoto ? 'rk-bg-mi' : rkBgClassForArt(artType)));
+        var card = createEl('article', 'rk menu ' + (hasPhoto ? 'rk-bg-mi' : rkBgClassForArt(artType)) + (isActive && isSoldOut ? ' is-sold-out' : ''));
 
         if (hasPhoto) {
           var img = document.createElement('img');
@@ -2354,7 +2374,9 @@
           card.appendChild(buildRkArtwork(artType, 'Ilustrasi ' + menuTitle));
         }
 
-        card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
+        var badgeClass = !isActive ? 'rk-badge-off' : (isSoldOut ? 'rk-badge-soldout' : 'rk-badge-ok');
+        var badgeLabel = !isActive ? 'Nonaktif' : (isSoldOut ? 'Habis' : 'Aktif · Tersedia');
+        card.appendChild(buildRkBadge(badgeClass, badgeLabel));
         card.appendChild(buildRkEditBtn('Edit ' + menuTitle, function () { openMenuForm(menu); }));
 
         var bd = createEl('div', 'rk-bd');
@@ -2366,7 +2388,21 @@
         if (menu.description) {
           bd.appendChild(createEl('div', 'rk-ds', menu.description));
         }
+        if (lastChangeText) {
+          bd.appendChild(createEl('div', 'rk-stock-meta', lastChangeText));
+        }
         bd.appendChild(createEl('hr', 'rk-hr'));
+
+        var stockRow = createEl('div', 'rk-stock-row');
+        var stockBtn = createEl(
+          'button',
+          'rk-stock-btn ' + (isSoldOut ? 'is-available' : 'is-soldout'),
+          isSoldOut ? 'Tandai Tersedia' : 'Tandai Habis'
+        );
+        stockBtn.type = 'button';
+        stockBtn.addEventListener('click', function () { toggleMenuSoldOut(menu, stockBtn); });
+        stockRow.appendChild(stockBtn);
+        bd.appendChild(stockRow);
 
         var acRow = createEl('div', 'rk-ac-row');
         acRow.appendChild(buildRkToggleBtn(isActive, menuTitle, function () { toggleMenuActive(menu); }, false));
@@ -2516,6 +2552,53 @@
       await fetchCatalog(true, true);
     } catch (_err) {
       showError('Gangguan jaringan saat mengubah status menu.');
+    }
+  }
+
+  function formatAvailabilityChange(log) {
+    if (!log || typeof log !== 'object' || !log.changed_at) return '';
+    var d = new Date(log.changed_at);
+    var timeLabel = Number.isNaN(d.getTime())
+      ? ''
+      : d.toLocaleString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+    var actor = log.changed_by_name ? String(log.changed_by_name) : '';
+    var statusText = log.new_is_sold_out ? 'Habis' : 'Tersedia';
+    if (actor && timeLabel) return 'Stok ' + statusText + ' · ' + actor + ' (' + timeLabel + ')';
+    if (timeLabel) return 'Stok ' + statusText + ' · ' + timeLabel;
+    if (actor) return 'Stok ' + statusText + ' · ' + actor;
+    return '';
+  }
+
+  async function toggleMenuSoldOut(menu, triggerBtn) {
+    var nextSoldOut = !Boolean(menu.is_sold_out);
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = 'Menyimpan...';
+    }
+    try {
+      var res = await window.RestoApi.post('/api/staff/menus/' + menu.id + '/availability', {
+        is_sold_out: nextSoldOut ? 1 : 0,
+      });
+      if (!res.ok) {
+        handleApiFailure(res, 'Gagal mengubah ketersediaan menu.');
+        return;
+      }
+      var confirmedSoldOut = res.data && res.data.menu
+        ? Boolean(res.data.menu.is_sold_out)
+        : nextSoldOut;
+      showToast('Menu "' + (menu.name || '') + '" sekarang ' + (confirmedSoldOut ? 'Habis.' : 'Tersedia.'));
+      await fetchCatalog(true, true);
+    } catch (_err) {
+      showError('Gangguan jaringan saat mengubah ketersediaan menu.');
+    } finally {
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+      }
     }
   }
 

@@ -7,6 +7,7 @@ use App\Controllers\AuthController;
 use App\Controllers\CashierController;
 use App\Controllers\CustomerController;
 use App\Controllers\KitchenController;
+use App\Controllers\MenuAvailabilityController;
 use App\Controllers\ReportController;
 use App\Helpers\LoginRateLimiter;
 use App\Helpers\OrderRateLimiter;
@@ -28,6 +29,7 @@ use App\Services\AdminService;
 use App\Services\AuthService;
 use App\Services\CashierService;
 use App\Services\KitchenService;
+use App\Services\MenuAvailabilityService;
 use App\Services\OrderService;
 use App\Services\ReportService;
 
@@ -97,6 +99,11 @@ return static function (string $method, string $path, array $appConfig): never {
     );
     $reportController = new ReportController($reportService, $authMiddleware);
 
+    $menuAvailabilityService = new MenuAvailabilityService(
+        catalog: $catalogRepository,
+    );
+    $menuAvailabilityController = new MenuAvailabilityController($menuAvailabilityService, $authMiddleware);
+
     if ($method === 'GET' && $normalizedPath === '/health') {
         $connected = $database->isConnected();
         Response::json([
@@ -147,6 +154,14 @@ return static function (string $method, string $path, array $appConfig): never {
     }
     if ($method === 'DELETE' && preg_match('#^/api/admin/menus/(\d+)$#', $normalizedPath, $m)) {
         $adminController->deleteMenu((int) $m[1]);
+    }
+
+    // ---- Staf (Admin, Kasir, Dapur): Ketersediaan Menu (is_sold_out) ----
+    if ($method === 'GET' && $normalizedPath === '/api/staff/menus') {
+        $menuAvailabilityController->listMenus();
+    }
+    if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && preg_match('#^/api/staff/menus/(\d+)/availability$#', $normalizedPath, $m)) {
+        $menuAvailabilityController->updateAvailability((int) $m[1]);
     }
 
     if ($method === 'POST' && $normalizedPath === '/api/admin/spice-levels') {

@@ -14,6 +14,7 @@
   var TAB_TITLES = {
     queue: 'Antrean Dapur',
     history: 'Riwayat Pesanan',
+    stock: 'Stok Menu',
     notifications: 'Notifikasi Dapur',
   };
 
@@ -89,6 +90,7 @@
   var viewToggleBtns = Array.prototype.slice.call(document.querySelectorAll('[data-view-scope]'));
   var panelQueue = document.getElementById('panel-queue');
   var panelHistory = document.getElementById('panel-history');
+  var panelStock = document.getElementById('panel-stock');
   var panelNotifs = document.getElementById('panel-notifications');
 
   var statTotalEl = document.getElementById('stat-total');
@@ -526,6 +528,7 @@
 
     panelQueue.hidden = tab !== 'queue';
     panelHistory.hidden = tab !== 'history';
+    if (panelStock) panelStock.hidden = tab !== 'stock';
     panelNotifs.hidden = tab !== 'notifications';
     if (pageTitleEl) pageTitleEl.textContent = TAB_TITLES[tab];
     if (!options.skipHash) syncTabHash(tab);
@@ -535,6 +538,8 @@
         fetchQueue(true, false);
       } else if (tab === 'history') {
         fetchHistory(true, false);
+      } else if (tab === 'stock' && window.MenuStockPanel) {
+        window.MenuStockPanel.load(false);
       } else if (tab === 'notifications') {
         fetchNotifications(true, false);
       }
@@ -725,10 +730,14 @@
         tasks.push(fetchHistory(silent, doForce));
         // Perbarui badge antrean aktif secara diam-diam.
         tasks.push(fetchQueue(true, doForce));
+      } else if (state.activeTab === 'stock' && window.MenuStockPanel) {
+        tasks.push(window.MenuStockPanel.load(silent));
+        tasks.push(fetchQueue(true, doForce));
       } else {
         tasks.push(fetchQueue(true, doForce));
       }
       await Promise.all(tasks);
+      if (state.activeTab === 'stock') return true;
       var afterTs = Number(state.lastFetchedAt[activeKey] || 0);
       return afterTs > beforeTs;
     } catch (_err) {

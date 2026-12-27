@@ -651,3 +651,78 @@ body{margin:0}
     min-height:38px;
   }
 }
+
+/* Status Ketersediaan Menu (Habis) & Peringatan Validasi Pesanan */
+.menu.view-card>.c.is-sold-out .full{
+  filter:grayscale(.65);
+  opacity:.76;
+}
+.menu.view-list>.c.is-sold-out .thumb{
+  filter:grayscale(.65);
+  opacity:.72;
+}
+.menu.view-list>.c{
+  position:relative;
+}
+.menu-soldout-badge{
+  position:absolute;
+  top:10px;
+  left:10px;
+  z-index:2;
+  display:inline-flex;
+  align-items:center;
+  padding:4px 10px;
+  border-radius:999px;
+  background:#FEE2E2;
+  color:#991B1B;
+  border:1px solid #FCA5A5;
+  font-size:11px;
+  font-weight:800;
+  letter-spacing:.03em;
+  text-transform:uppercase;
+  box-shadow:0 2px 6px rgba(0,0,0,.22);
+}
+.menu.view-list>.c .menu-soldout-badge{
+  top:14px;
+  left:14px;
+  padding:2px 7px;
+  font-size:10px;
+}
+.cart-soldout-badge{
+  display:inline-flex;
+  align-items:center;
+  padding:2px 8px;
+  border-radius:999px;
+  background:#FEE2E2;
+  color:#991B1B;
+  border:1px solid #FCA5A5;
+  font-size:11px;
+  font-weight:800;
+}
+.app.dark .cart-soldout-badge{
+  background:rgba(159,28,28,.45);
+  color:#FFC4C4;
+  border-color:#9E3333;
+}
+.c.is-cart-unavailable{
+  border-color:#F5B8B8;
+}
+.app.dark .c.is-cart-unavailable{
+  border-color:#9E3333;
+}
+.order-error-banner{
+  padding:12px 14px;
+  border-radius:12px;
+  background:#FDE2E2;
+  color:#9F1C1C;
+  border:1px solid #F5B8B8;
+  font-size:14px;
+  font-weight:600;
+  line-height:1.45;
+}
+.app.dark .order-error-banner{
+  background:rgba(159,28,28,.35);
+  color:#FFD1D1;
+  border-color:#9E3333;
+}
+

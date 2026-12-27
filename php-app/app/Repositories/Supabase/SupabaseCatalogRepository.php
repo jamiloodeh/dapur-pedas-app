@@ -62,17 +62,39 @@ final class SupabaseCatalogRepository implements CatalogRepositoryInterface
 
     public function listMenus(bool $onlyActive = false): array
     {
-        $query = ['select' => 'id,category_id,name,description,price_int,image_path,is_active,created_at,updated_at', 'order' => 'id.asc'];
+        $query = ['select' => 'id,category_id,name,description,price_int,image_path,is_active,is_sold_out,created_at,updated_at', 'order' => 'id.asc'];
         if ($onlyActive) {
             $query['is_active'] = 'eq.true';
         }
         return array_map([$this, 'normalizeMenu'], $this->client->select('menus', $query));
     }
 
+    public function lockMenusByIds(array $menuIds): array
+    {
+        $cleanIds = [];
+        foreach ($menuIds as $rawId) {
+            $id = (int) $rawId;
+            if ($id > 0) {
+                $cleanIds[$id] = $id;
+            }
+        }
+        if ($cleanIds === []) {
+            return [];
+        }
+        $map = [];
+        foreach ($this->listMenus(false) as $menu) {
+            $id = (int) ($menu['id'] ?? 0);
+            if (isset($cleanIds[$id])) {
+                $map[$id] = $menu;
+            }
+        }
+        return $map;
+    }
+
     public function findMenuById(int $id): ?array
     {
         $rows = $this->client->select('menus', [
-            'select' => 'id,category_id,name,description,price_int,image_path,is_active,created_at,updated_at',
+            'select' => 'id,category_id,name,description,price_int,image_path,is_active,is_sold_out,created_at,updated_at',
             'id' => 'eq.' . $id,
             'limit' => '1',
         ]);
@@ -90,6 +112,37 @@ final class SupabaseCatalogRepository implements CatalogRepositoryInterface
         $data['updated_at'] = gmdate('c');
         $rows = $this->client->update('menus', ['id' => 'eq.' . $id], $data);
         return $this->normalizeMenu($rows[0] ?? []);
+    }
+
+    public function updateMenuSoldOut(int $id, bool $isSoldOut, ?int $changedByUserId, bool $requireActive = false): ?array
+    {
+        $existing = $this->findMenuById($id);
+        if ($existing === null) {
+            return null;
+        }
+        if ($requireActive && !(bool) ($existing['is_active'] ?? false)) {
+            return [
+                'forbidden_inactive' => true,
+                'menu' => $existing,
+            ];
+        }
+        $previous = (bool) ($existing['is_sold_out'] ?? false);
+        $changed = $previous !== $isSoldOut;
+        $updated = $changed ? $this->updateMenu($id, ['is_sold_out' => $isSoldOut]) : $existing;
+
+        return [
+            'forbidden_inactive' => false,
+            'menu' => $updated,
+            'previous_is_sold_out' => $previous,
+            'new_is_sold_out' => $isSoldOut,
+            'changed' => $changed,
+            'last_availability_change' => null,
+        ];
+    }
+
+    public function listLatestMenuAvailabilityLogs(array $menuIds = []): array
+    {
+        return [];
     }
 
     public function deleteMenu(int $id): void
@@ -190,6 +243,7 @@ final class SupabaseCatalogRepository implements CatalogRepositoryInterface
             'price_int' => (int) ($row['price_int'] ?? 0),
             'image_path' => isset($row['image_path']) && $row['image_path'] !== '' ? (string) $row['image_path'] : null,
             'is_active' => (bool) ($row['is_active'] ?? false),
+            'is_sold_out' => (bool) ($row['is_sold_out'] ?? false),
         ];
     }
 

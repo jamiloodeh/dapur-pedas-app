@@ -5,6 +5,7 @@
     bills: 'Tagihan Belum Dibayar',
     orders: 'Status Pesanan',
     transactions: 'Riwayat Transaksi',
+    stock: 'Stok Menu',
     notifications: 'Notifikasi Kasir',
   };
 
@@ -100,6 +101,7 @@
   var panelBills = document.getElementById('panel-bills');
   var panelOrders = document.getElementById('panel-orders');
   var panelTransactions = document.getElementById('panel-transactions');
+  var panelStock = document.getElementById('panel-stock');
   var panelNotifs = document.getElementById('panel-notifications');
 
   var statUnpaidEl = document.getElementById('stat-unpaid');
@@ -593,6 +595,7 @@
     panelBills.hidden = tab !== 'bills';
     if (panelOrders) panelOrders.hidden = tab !== 'orders';
     panelTransactions.hidden = tab !== 'transactions';
+    if (panelStock) panelStock.hidden = tab !== 'stock';
     panelNotifs.hidden = tab !== 'notifications';
     if (pageTitleEl) pageTitleEl.textContent = TAB_TITLES[tab];
     if (!options.skipHash) syncTabHash(tab);
@@ -604,6 +607,8 @@
         fetchOrders(true, false);
       } else if (tab === 'transactions') {
         fetchTransactions(true, false);
+      } else if (tab === 'stock' && window.MenuStockPanel) {
+        window.MenuStockPanel.load(false);
       } else if (tab === 'notifications') {
         fetchNotifications(true, false);
       }
@@ -834,12 +839,17 @@
     var beforeTs = Number(state.lastFetchedAt[activeKey] || 0);
 
     try {
-      await Promise.all([
+      var tasks = [
         fetchBills(silent || state.activeTab !== 'bills', doForce),
         fetchOrders(silent || state.activeTab !== 'orders', doForce),
         fetchTransactions(silent || state.activeTab !== 'transactions', doForce),
         fetchNotifications(silent || state.activeTab !== 'notifications', doForce),
-      ]);
+      ];
+      if (state.activeTab === 'stock' && window.MenuStockPanel) {
+        tasks.push(window.MenuStockPanel.load(silent));
+      }
+      await Promise.all(tasks);
+      if (state.activeTab === 'stock') return true;
       var afterTs = Number(state.lastFetchedAt[activeKey] || 0);
       return afterTs > beforeTs;
     } catch (_err) {
@@ -855,6 +865,8 @@
       fetchOrders(true, true);
     } else if (state.activeTab === 'bills') {
       fetchBills(true, true);
+    } else if (state.activeTab === 'stock' && window.MenuStockPanel) {
+      window.MenuStockPanel.refresh();
     } else if (state.activeTab === 'notifications') {
       fetchNotifications(true, true);
     }

@@ -62,11 +62,12 @@ final class OrderService
         }
 
         $menus = [];
-        foreach ($this->catalog->listMenus(false) as $menu) {
+        foreach ($this->catalog->listMenus(true) as $menu) {
             $catId = (int) $menu['category_id'];
             if (!isset($categoryMap[$catId])) {
                 continue;
             }
+            $isSoldOut = (bool) ($menu['is_sold_out'] ?? false);
             $menus[] = [
                 'id' => $menu['id'],
                 'category_id' => $catId,
@@ -77,7 +78,8 @@ final class OrderService
                 'image_path' => isset($menu['image_path']) && is_string($menu['image_path']) && Security::isSafeUrl($menu['image_path'])
                     ? $menu['image_path']
                     : null,
-                'is_available' => (bool) $menu['is_active'],
+                'is_sold_out' => $isSoldOut,
+                'is_available' => !$isSoldOut,
             ];
         }
 
@@ -126,27 +128,9 @@ final class OrderService
             return ['ok' => false, 'status' => 422, 'error' => 'Keranjang pesanan kosong atau melebihi batas item.'];
         }
 
-        // Muat referensi aktif dari database (sumber harga tunggal yang sah).
-        $categoriesById = [];
-        foreach ($this->catalog->listCategories(true) as $cat) {
-            $categoriesById[(int) $cat['id']] = $cat;
-        }
-        $menusById = [];
-        foreach ($this->catalog->listMenus(true) as $menu) {
-            $menusById[(int) $menu['id']] = $menu;
-        }
-        $spicesById = [];
-        foreach ($this->catalog->listSpiceLevels(true) as $spice) {
-            $spicesById[(int) $spice['id']] = $spice;
-        }
-        $addonsById = [];
-        foreach ($this->catalog->listAddons(true) as $addon) {
-            $addonsById[(int) $addon['id']] = $addon;
-        }
-
-        $computedItems = [];
-        $orderTotal = 0;
-
+        // Validasi format item awal sebelum membuka transaksi database.
+        $parsedItems = [];
+        $requestedMenuIds = [];
         foreach ($rawItems as $raw) {
             if (!is_array($raw)) {
                 return ['ok' => false, 'status' => 422, 'error' => 'Format item pesanan tidak valid.'];
@@ -156,8 +140,8 @@ final class OrderService
             $qty = (int) ($raw['qty'] ?? 0);
             $note = trim((string) ($raw['note'] ?? ''));
 
-            if ($menuId <= 0 || !isset($menusById[$menuId])) {
-                return ['ok' => false, 'status' => 422, 'error' => 'Ada menu yang tidak tersedia atau sudah habis.'];
+            if ($menuId <= 0) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Ada item menu yang tidak valid.'];
             }
             if ($qty < 1 || $qty > self::MAX_QTY_PER_ITEM) {
                 return ['ok' => false, 'status' => 422, 'error' => 'Jumlah pesanan tiap item harus antara 1–99.'];
@@ -166,60 +150,13 @@ final class OrderService
                 return ['ok' => false, 'status' => 422, 'error' => 'Catatan item maksimal 250 karakter.'];
             }
 
-            $menu = $menusById[$menuId];
-            $catId = (int) $menu['category_id'];
-            if (!isset($categoriesById[$catId])) {
-                return ['ok' => false, 'status' => 422, 'error' => 'Kategori menu sedang tidak aktif.'];
-            }
-            $isFood = strtolower((string) $categoriesById[$catId]['name']) !== 'minuman';
-
-            $spiceLevelId = null;
-            $spiceName = null;
-            $spiceExtra = 0;
-            if ($isFood && isset($raw['spice_level_id']) && $raw['spice_level_id'] !== null && $raw['spice_level_id'] !== '') {
-                $candidateSpiceId = (int) $raw['spice_level_id'];
-                if (!isset($spicesById[$candidateSpiceId])) {
-                    return ['ok' => false, 'status' => 422, 'error' => 'Level pedas tidak valid atau nonaktif.'];
-                }
-                $spiceLevelId = $candidateSpiceId;
-                $spiceName = (string) $spicesById[$candidateSpiceId]['name'];
-                $spiceExtra = (int) $spicesById[$candidateSpiceId]['extra_price_int'];
-            }
-
-            $selectedAddons = [];
-            $addonTotal = 0;
-            if ($isFood && isset($raw['addon_ids']) && is_array($raw['addon_ids'])) {
-                $uniqueIds = array_unique(array_map('intval', $raw['addon_ids']));
-                foreach ($uniqueIds as $addonId) {
-                    if ($addonId <= 0 || !isset($addonsById[$addonId])) {
-                        return ['ok' => false, 'status' => 422, 'error' => 'Add-on tidak valid atau nonaktif.'];
-                    }
-                    $addon = $addonsById[$addonId];
-                    $addonPrice = (int) $addon['price_int'];
-                    $selectedAddons[] = [
-                        'addon_id' => $addonId,
-                        'addon_name_snapshot' => (string) $addon['name'],
-                        'addon_price_int' => $addonPrice,
-                    ];
-                    $addonTotal += $addonPrice;
-                }
-            }
-
-            $unitPrice = (int) $menu['price_int'] + $spiceExtra + $addonTotal;
-            $lineTotal = $unitPrice * $qty;
-            $orderTotal += $lineTotal;
-
-            $computedItems[] = [
+            $requestedMenuIds[$menuId] = $menuId;
+            $parsedItems[] = [
                 'menu_id' => $menuId,
-                'menu_name_snapshot' => (string) $menu['name'],
-                'spice_level_id' => $spiceLevelId,
-                'spice_name_snapshot' => $spiceName,
-                'spice_extra_int' => $spiceExtra,
                 'qty' => $qty,
-                'unit_price_int' => $unitPrice,
-                'line_total_int' => $lineTotal,
                 'note' => $note,
-                'addons' => $selectedAddons,
+                'spice_level_id' => $raw['spice_level_id'] ?? null,
+                'addon_ids' => isset($raw['addon_ids']) && is_array($raw['addon_ids']) ? $raw['addon_ids'] : [],
             ];
         }
 
@@ -237,9 +174,136 @@ final class OrderService
             }
         }
 
-        // Seluruh pembuatan sesi, pesanan, item, add-on, status meja, log, dan notifikasi
-        // dijalankan dalam satu transaksi database agar atomik (commit semua atau rollback semua).
-        $createdOrder = $this->orders->transaction(function () use ($table, $tableId, $customerName, $computedItems, $orderTotal): array {
+        // Seluruh pengecekan ketersediaan menu (FOR UPDATE), perhitungan harga, pembuatan sesi,
+        // pesanan, item, add-on, status meja, log, dan notifikasi dijalankan dalam satu transaksi
+        // database agar bebas race condition dan atomik (commit semua atau rollback/tanpa tulis).
+        $txResult = $this->orders->transaction(function () use ($table, $tableId, $customerName, $parsedItems, $requestedMenuIds): array {
+            $categoriesById = [];
+            foreach ($this->catalog->listCategories(true) as $cat) {
+                $categoriesById[(int) $cat['id']] = $cat;
+            }
+            $lockedMenusById = $this->catalog->lockMenusByIds(array_values($requestedMenuIds));
+            $spicesById = [];
+            foreach ($this->catalog->listSpiceLevels(true) as $spice) {
+                $spicesById[(int) $spice['id']] = $spice;
+            }
+            $addonsById = [];
+            foreach ($this->catalog->listAddons(true) as $addon) {
+                $addonsById[(int) $addon['id']] = $addon;
+            }
+
+            $soldOutNames = [];
+            $inactiveNames = [];
+            $unavailableMenus = [];
+            $hasMissingMenu = false;
+
+            foreach ($parsedItems as $item) {
+                $menuId = (int) $item['menu_id'];
+                if (!isset($lockedMenusById[$menuId])) {
+                    $hasMissingMenu = true;
+                    $unavailableMenus[] = ['menu_id' => $menuId, 'name' => null, 'reason' => 'missing'];
+                    continue;
+                }
+
+                $menu = $lockedMenusById[$menuId];
+                $menuName = trim((string) ($menu['name'] ?? 'Menu #' . $menuId));
+                $catId = (int) $menu['category_id'];
+                $isActive = (bool) ($menu['is_active'] ?? false) && isset($categoriesById[$catId]);
+                $isSoldOut = (bool) ($menu['is_sold_out'] ?? false);
+
+                if (!$isActive) {
+                    $inactiveNames[$menuId] = $menuName;
+                    $unavailableMenus[] = ['menu_id' => $menuId, 'name' => $menuName, 'reason' => 'inactive'];
+                    continue;
+                }
+
+                if ($isSoldOut) {
+                    $soldOutNames[$menuId] = $menuName;
+                    $unavailableMenus[] = ['menu_id' => $menuId, 'name' => $menuName, 'reason' => 'sold_out'];
+                }
+            }
+
+            if ($soldOutNames !== [] || $inactiveNames !== [] || $hasMissingMenu) {
+                $parts = [];
+                if ($soldOutNames !== []) {
+                    $parts[] = implode(', ', array_values($soldOutNames)) . ' sedang habis';
+                }
+                if ($inactiveNames !== []) {
+                    $parts[] = implode(', ', array_values($inactiveNames)) . ' sedang tidak tersedia';
+                }
+                if ($hasMissingMenu) {
+                    $parts[] = 'ada menu yang tidak ditemukan';
+                }
+
+                return [
+                    'ok' => false,
+                    'status' => $hasMissingMenu && $soldOutNames === [] && $inactiveNames === [] ? 422 : 409,
+                    'error' => 'Pesanan tidak dapat diproses. ' . implode('; ', $parts) . '. Silakan periksa kembali keranjang Anda.',
+                    'unavailable_menus' => $unavailableMenus,
+                ];
+            }
+
+            $computedItems = [];
+            $orderTotal = 0;
+
+            foreach ($parsedItems as $raw) {
+                $menuId = (int) $raw['menu_id'];
+                $qty = (int) $raw['qty'];
+                $note = (string) $raw['note'];
+                $menu = $lockedMenusById[$menuId];
+                $catId = (int) $menu['category_id'];
+                $isFood = strtolower((string) $categoriesById[$catId]['name']) !== 'minuman';
+
+                $spiceLevelId = null;
+                $spiceName = null;
+                $spiceExtra = 0;
+                if ($isFood && $raw['spice_level_id'] !== null && $raw['spice_level_id'] !== '') {
+                    $candidateSpiceId = (int) $raw['spice_level_id'];
+                    if (!isset($spicesById[$candidateSpiceId])) {
+                        return ['ok' => false, 'status' => 422, 'error' => 'Level pedas tidak valid atau nonaktif.'];
+                    }
+                    $spiceLevelId = $candidateSpiceId;
+                    $spiceName = (string) $spicesById[$candidateSpiceId]['name'];
+                    $spiceExtra = (int) $spicesById[$candidateSpiceId]['extra_price_int'];
+                }
+
+                $selectedAddons = [];
+                $addonTotal = 0;
+                if ($isFood && $raw['addon_ids'] !== []) {
+                    $uniqueIds = array_unique(array_map('intval', $raw['addon_ids']));
+                    foreach ($uniqueIds as $addonId) {
+                        if ($addonId <= 0 || !isset($addonsById[$addonId])) {
+                            return ['ok' => false, 'status' => 422, 'error' => 'Add-on tidak valid atau nonaktif.'];
+                        }
+                        $addon = $addonsById[$addonId];
+                        $addonPrice = (int) $addon['price_int'];
+                        $selectedAddons[] = [
+                            'addon_id' => $addonId,
+                            'addon_name_snapshot' => (string) $addon['name'],
+                            'addon_price_int' => $addonPrice,
+                        ];
+                        $addonTotal += $addonPrice;
+                    }
+                }
+
+                $unitPrice = (int) $menu['price_int'] + $spiceExtra + $addonTotal;
+                $lineTotal = $unitPrice * $qty;
+                $orderTotal += $lineTotal;
+
+                $computedItems[] = [
+                    'menu_id' => $menuId,
+                    'menu_name_snapshot' => (string) $menu['name'],
+                    'spice_level_id' => $spiceLevelId,
+                    'spice_name_snapshot' => $spiceName,
+                    'spice_extra_int' => $spiceExtra,
+                    'qty' => $qty,
+                    'unit_price_int' => $unitPrice,
+                    'line_total_int' => $lineTotal,
+                    'note' => $note,
+                    'addons' => $selectedAddons,
+                ];
+            }
+
             $session = $this->orders->findActiveSessionByTableId($tableId);
             if ($session === null) {
                 $session = $this->orders->createTableSession($tableId);
@@ -329,14 +393,14 @@ final class OrderService
             $order['table_code'] = $table['table_code'];
             $order['items'] = $savedItems;
 
-            return $order;
+            return [
+                'ok' => true,
+                'status' => 201,
+                'data' => $order,
+            ];
         });
 
-        return [
-            'ok' => true,
-            'status' => 201,
-            'data' => $createdOrder,
-        ];
+        return $txResult;
     }
 
     /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>, error?: string} */

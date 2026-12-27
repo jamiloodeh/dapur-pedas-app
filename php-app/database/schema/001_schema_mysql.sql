@@ -4,6 +4,7 @@
 -- Sumber kesetaraan skema:
 --   - 001_schema_postgresql.sql (14 tabel, 15 foreign key, indeks, constraint)
 --   - 003_notifications_event_key.sql (kolom event_key & unique index)
+--   - 007_menus_sold_out_mysql.sql (kolom menus.is_sold_out & tabel menu_availability_logs)
 --
 -- Cara penggunaan di Laragon / phpMyAdmin / MySQL CLI:
 --   CREATE DATABASE IF NOT EXISTS dapur_pedas
@@ -75,15 +76,18 @@ CREATE TABLE IF NOT EXISTS menus (
     price_int INT NOT NULL,
     image_path VARCHAR(255) NULL,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
+    is_sold_out TINYINT(1) NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_menus_category_id (category_id),
     KEY idx_menus_is_active (is_active),
+    KEY idx_menus_is_sold_out (is_sold_out),
     CONSTRAINT fk_menus_category_id
         FOREIGN KEY (category_id) REFERENCES categories (id)
         ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT chk_menus_price_int CHECK (price_int > 0)
+    CONSTRAINT chk_menus_price_int CHECK (price_int > 0),
+    CONSTRAINT chk_menus_is_sold_out CHECK (is_sold_out IN (0, 1))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 5. spice_levels
@@ -305,3 +309,26 @@ CREATE TABLE IF NOT EXISTS notifications (
         ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT chk_notifications_target_role CHECK (target_role IS NULL OR target_role IN ('Dapur', 'Kasir', 'Admin'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. menu_availability_logs (riwayat perubahan status habis/tersedia dari 007_menus_sold_out_mysql.sql)
+CREATE TABLE IF NOT EXISTS menu_availability_logs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    menu_id BIGINT UNSIGNED NOT NULL,
+    previous_is_sold_out TINYINT(1) NOT NULL,
+    new_is_sold_out TINYINT(1) NOT NULL,
+    changed_by_user_id BIGINT UNSIGNED NULL,
+    changed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_menu_availability_logs_menu_id (menu_id),
+    KEY idx_menu_availability_logs_changed_by (changed_by_user_id),
+    KEY idx_menu_availability_logs_changed_at (changed_at),
+    CONSTRAINT fk_menu_availability_logs_menu_id
+        FOREIGN KEY (menu_id) REFERENCES menus (id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_menu_availability_logs_changed_by_user_id
+        FOREIGN KEY (changed_by_user_id) REFERENCES users (id)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT chk_menu_availability_logs_prev CHECK (previous_is_sold_out IN (0, 1)),
+    CONSTRAINT chk_menu_availability_logs_new CHECK (new_is_sold_out IN (0, 1))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

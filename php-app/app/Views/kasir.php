@@ -51,6 +51,8 @@ $userRoleAvatarClass = match ($userRoleKey) {
         href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Roboto+Mono:wght@600&display=swap">
     <link rel="stylesheet"
         href="/assets/css/kasir.css?v=<?= filemtime(__DIR__ . '/../../public/assets/css/kasir.css') ?>">
+    <link rel="stylesheet"
+        href="/assets/css/menu-stock.css?v=<?= filemtime(__DIR__ . '/../../public/assets/css/menu-stock.css') ?>">
     <link rel="stylesheet" href="/assets/css/pull-to-refresh.css">
     <link rel="stylesheet" href="/assets/css/toast.css">
 </head>
@@ -118,6 +120,15 @@ $userRoleAvatarClass = match ($userRoleKey) {
                     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5M12 7v5l4 2"></path>
                 </svg>
                 <span class="nav-label">Riwayat Transaksi</span>
+            </button>
+
+            <button type="button" id="tab-stock" class="nav-btn" role="tab" aria-selected="false"
+                aria-controls="panel-stock" data-tab="stock">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                    <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+                    <path d="m3.3 7 8.7 5 8.7-5M12 22V12"></path>
+                </svg>
+                <span class="nav-label">Stok</span>
             </button>
 
             <button type="button" id="tab-notifications" class="nav-btn" role="tab" aria-selected="false"
@@ -465,6 +476,55 @@ $userRoleAvatarClass = match ($userRoleKey) {
 
                 <div id="notif-list" class="notif-list"></div>
             </section>
+
+            <!-- TAB: STOK MENU -->
+            <section id="panel-stock" class="tab-panel" role="tabpanel" aria-labelledby="tab-stock" hidden>
+                <div class="stock-header">
+                    <div>
+                        <h2 class="stock-title">Stok Menu</h2>
+                        <p class="stock-subtitle">Atur menu yang tersedia atau sedang habis untuk sementara.</p>
+                    </div>
+                    <div class="stock-summary" aria-label="Ringkasan ketersediaan menu">
+                        <span class="stock-stat-pill">Total <strong id="stock-stat-total">0</strong></span>
+                        <span class="stock-stat-pill is-available">Tersedia <strong id="stock-stat-available">0</strong></span>
+                        <span class="stock-stat-pill is-sold-out">Habis <strong id="stock-stat-soldout">0</strong></span>
+                    </div>
+                </div>
+
+                <div class="toolbar">
+                    <div class="search-wrap">
+                        <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
+                            <circle cx="11" cy="11" r="8"></circle>
+                            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="search" id="stock-search" class="input-control"
+                            placeholder="Cari nama menu atau kategori..." aria-label="Cari stok menu">
+                    </div>
+
+                    <div class="toolbar-actions">
+                        <div class="chips-row" role="group" aria-label="Filter ketersediaan menu">
+                            <button type="button" class="chip-btn is-active" data-stock-filter="all" aria-pressed="true">Semua</button>
+                            <button type="button" class="chip-btn" data-stock-filter="available" aria-pressed="false">Tersedia</button>
+                            <button type="button" class="chip-btn" data-stock-filter="sold_out" aria-pressed="false">Habis</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="stock-loading" class="empty-state" hidden>
+                    <span class="spinner" aria-hidden="true"></span>
+                    <strong>Memuat daftar stok menu...</strong>
+                </div>
+
+                <div id="stock-empty" class="empty-state" hidden>
+                    <svg class="icon empty-icon" aria-hidden="true" viewBox="0 0 24 24">
+                        <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+                    </svg>
+                    <strong id="stock-empty-title">Belum ada menu aktif</strong>
+                    <p id="stock-empty-desc">Menu yang diaktifkan Admin akan muncul di sini.</p>
+                </div>
+
+                <div id="stock-grid" class="stock-grid"></div>
+            </section>
         </main>
     </div>
 
@@ -593,6 +653,7 @@ $userRoleAvatarClass = match ($userRoleKey) {
     <script src="/assets/js/api-client.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/api-client.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/api-client.js') : 1 ?>" defer></script>
     <script src="/assets/js/pull-to-refresh.js" defer></script>
     <script src="/assets/js/toast.js" defer></script>
+    <script src="/assets/js/menu-stock.js?v=<?= filemtime(__DIR__ . '/../../public/assets/js/menu-stock.js') ?>" defer></script>
     <script src="/assets/js/kasir.js?v=<?= filemtime(__DIR__ . '/../../public/assets/js/kasir.js') ?>" defer></script>
 </body>
 

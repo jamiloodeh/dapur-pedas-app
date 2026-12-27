@@ -146,7 +146,7 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
 
     public function listMenus(bool $onlyActive = false): array
     {
-        $sql = 'SELECT id, category_id, name, description, price_int, image_path, is_active, created_at, updated_at FROM menus';
+        $sql = 'SELECT id, category_id, name, description, price_int, image_path, is_active, is_sold_out, created_at, updated_at FROM menus';
         if ($onlyActive) {
             $sql .= ' WHERE is_active = 1';
         }
@@ -158,6 +158,45 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
         return array_map([$this, 'normalizeMenu'], $stmt->fetchAll());
     }
 
+    public function lockMenusByIds(array $menuIds): array
+    {
+        $cleanIds = [];
+        foreach ($menuIds as $rawId) {
+            $id = (int) $rawId;
+            if ($id > 0) {
+                $cleanIds[$id] = $id;
+            }
+        }
+        if ($cleanIds === []) {
+            return [];
+        }
+
+        // Urutkan ID naik agar pengambilan lock FOR UPDATE konsisten dan bebas deadlock.
+        ksort($cleanIds, SORT_NUMERIC);
+        $orderedIds = array_values($cleanIds);
+        $placeholders = implode(', ', array_fill(0, count($orderedIds), '?'));
+
+        $pdo = $this->db->pdo();
+        $sql = 'SELECT id, category_id, name, description, price_int, image_path, is_active, is_sold_out, created_at, updated_at '
+            . 'FROM menus WHERE id IN (' . $placeholders . ') ORDER BY id ASC';
+        if ($pdo->inTransaction()) {
+            $sql .= ' FOR UPDATE';
+        }
+
+        $stmt = $pdo->prepare($sql);
+        foreach ($orderedIds as $idx => $id) {
+            $stmt->bindValue($idx + 1, $id, PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        $map = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $menu = $this->normalizeMenu($row);
+            $map[(int) $menu['id']] = $menu;
+        }
+        return $map;
+    }
+
     public function findMenuById(int $id): ?array
     {
         if ($id <= 0) {
@@ -165,7 +204,7 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
         }
 
         $stmt = $this->db->pdo()->prepare(
-            'SELECT id, category_id, name, description, price_int, image_path, is_active, created_at, updated_at '
+            'SELECT id, category_id, name, description, price_int, image_path, is_active, is_sold_out, created_at, updated_at '
             . 'FROM menus WHERE id = :id LIMIT 1'
         );
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);
@@ -179,8 +218,8 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
     {
         $now = Database::nowUtcSql();
         $stmt = $this->db->pdo()->prepare(
-            'INSERT INTO menus (category_id, name, description, price_int, image_path, is_active, created_at, updated_at) '
-            . 'VALUES (:category_id, :name, :description, :price_int, :image_path, :is_active, :created_at, :updated_at)'
+            'INSERT INTO menus (category_id, name, description, price_int, image_path, is_active, is_sold_out, created_at, updated_at) '
+            . 'VALUES (:category_id, :name, :description, :price_int, :image_path, :is_active, :is_sold_out, :created_at, :updated_at)'
         );
         $imagePath = isset($data['image_path']) && $data['image_path'] !== '' ? (string) $data['image_path'] : null;
 
@@ -190,6 +229,7 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
         $stmt->bindValue(':price_int', (int) ($data['price_int'] ?? 0), PDO::PARAM_INT);
         $stmt->bindValue(':image_path', $imagePath, $imagePath === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $stmt->bindValue(':is_active', ((bool) ($data['is_active'] ?? true)) ? 1 : 0, PDO::PARAM_INT);
+        $stmt->bindValue(':is_sold_out', ((bool) ($data['is_sold_out'] ?? false)) ? 1 : 0, PDO::PARAM_INT);
         $stmt->bindValue(':created_at', $now, PDO::PARAM_STR);
         $stmt->bindValue(':updated_at', $now, PDO::PARAM_STR);
         $stmt->execute();
@@ -245,6 +285,80 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
         $stmt->execute();
 
         return $this->findMenuById($id) ?? [];
+    }
+
+    public function updateMenuSoldOut(int $id, bool $isSoldOut, ?int $changedByUserId, bool $requireActive = false): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+
+        $actorId = $changedByUserId !== null && $changedByUserId > 0 ? $changedByUserId : null;
+
+        return $this->db->transaction(function (PDO $pdo) use ($id, $isSoldOut, $actorId, $requireActive): ?array {
+            $lockStmt = $pdo->prepare(
+                'SELECT id, category_id, name, description, price_int, image_path, is_active, is_sold_out, created_at, updated_at '
+                . 'FROM menus WHERE id = :id LIMIT 1 FOR UPDATE'
+            );
+            $lockStmt->bindValue(':id', $id, PDO::PARAM_INT);
+            $lockStmt->execute();
+            $row = $lockStmt->fetch();
+
+            if (!is_array($row)) {
+                return null;
+            }
+
+            $menu = $this->normalizeMenu($row);
+            if ($requireActive && !(bool) $menu['is_active']) {
+                return [
+                    'forbidden_inactive' => true,
+                    'menu' => $menu,
+                ];
+            }
+
+            $previous = (bool) $menu['is_sold_out'];
+            $changed = $previous !== $isSoldOut;
+            $now = Database::nowUtcSql();
+
+            if ($changed) {
+                $updateStmt = $pdo->prepare(
+                    'UPDATE menus SET is_sold_out = :is_sold_out, updated_at = :updated_at WHERE id = :id'
+                );
+                $updateStmt->bindValue(':is_sold_out', $isSoldOut ? 1 : 0, PDO::PARAM_INT);
+                $updateStmt->bindValue(':updated_at', $now, PDO::PARAM_STR);
+                $updateStmt->bindValue(':id', $id, PDO::PARAM_INT);
+                $updateStmt->execute();
+
+                $logStmt = $pdo->prepare(
+                    'INSERT INTO menu_availability_logs (menu_id, previous_is_sold_out, new_is_sold_out, changed_by_user_id, changed_at) '
+                    . 'VALUES (:menu_id, :previous_is_sold_out, :new_is_sold_out, :changed_by_user_id, :changed_at)'
+                );
+                $logStmt->bindValue(':menu_id', $id, PDO::PARAM_INT);
+                $logStmt->bindValue(':previous_is_sold_out', $previous ? 1 : 0, PDO::PARAM_INT);
+                $logStmt->bindValue(':new_is_sold_out', $isSoldOut ? 1 : 0, PDO::PARAM_INT);
+                $logStmt->bindValue(':changed_by_user_id', $actorId, $actorId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+                $logStmt->bindValue(':changed_at', $now, PDO::PARAM_STR);
+                $logStmt->execute();
+
+                $menu['is_sold_out'] = $isSoldOut;
+            }
+
+            $latestLogs = $this->listLatestMenuAvailabilityLogsWithPdo($pdo, [$id]);
+
+            return [
+                'forbidden_inactive' => false,
+                'menu' => $menu,
+                'previous_is_sold_out' => $previous,
+                'new_is_sold_out' => $isSoldOut,
+                'changed' => $changed,
+                'last_availability_change' => $latestLogs[$id] ?? null,
+            ];
+        });
+    }
+
+    public function listLatestMenuAvailabilityLogs(array $menuIds = []): array
+    {
+        return $this->listLatestMenuAvailabilityLogsWithPdo($this->db->pdo(), $menuIds);
     }
 
     public function deleteMenu(int $id): void
@@ -484,6 +598,68 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
         ];
     }
 
+    /**
+     * @param array<int, int> $menuIds
+     * @return array<int, array<string, mixed>>
+     */
+    private function listLatestMenuAvailabilityLogsWithPdo(PDO $pdo, array $menuIds = []): array
+    {
+        $cleanIds = [];
+        foreach ($menuIds as $rawId) {
+            $id = (int) $rawId;
+            if ($id > 0) {
+                $cleanIds[$id] = $id;
+            }
+        }
+
+        $params = [];
+        $filterSql = '';
+        if ($cleanIds !== []) {
+            $orderedIds = array_values($cleanIds);
+            $placeholders = implode(', ', array_fill(0, count($orderedIds), '?'));
+            $filterSql = ' WHERE l.menu_id IN (' . $placeholders . ')';
+            $params = $orderedIds;
+        }
+
+        $sql = 'SELECT l.menu_id, l.previous_is_sold_out, l.new_is_sold_out, l.changed_by_user_id, l.changed_at, '
+            . 'u.name AS changed_by_name, u.role AS changed_by_role '
+            . 'FROM menu_availability_logs l '
+            . 'INNER JOIN ('
+            . '    SELECT menu_id, MAX(id) AS max_id FROM menu_availability_logs GROUP BY menu_id'
+            . ') latest ON latest.max_id = l.id '
+            . 'LEFT JOIN users u ON u.id = l.changed_by_user_id'
+            . $filterSql;
+
+        $stmt = $pdo->prepare($sql);
+        foreach ($params as $idx => $id) {
+            $stmt->bindValue($idx + 1, $id, PDO::PARAM_INT);
+        }
+        $stmt->execute();
+
+        $map = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $menuId = (int) ($row['menu_id'] ?? 0);
+            if ($menuId <= 0) {
+                continue;
+            }
+            $map[$menuId] = [
+                'menu_id' => $menuId,
+                'previous_is_sold_out' => (bool) ($row['previous_is_sold_out'] ?? false),
+                'new_is_sold_out' => (bool) ($row['new_is_sold_out'] ?? false),
+                'changed_by_user_id' => isset($row['changed_by_user_id']) ? (int) $row['changed_by_user_id'] : null,
+                'changed_by_name' => isset($row['changed_by_name']) && is_string($row['changed_by_name']) && $row['changed_by_name'] !== ''
+                    ? $row['changed_by_name']
+                    : null,
+                'changed_by_role' => isset($row['changed_by_role']) && is_string($row['changed_by_role']) && $row['changed_by_role'] !== ''
+                    ? $row['changed_by_role']
+                    : null,
+                'changed_at' => Database::toIsoUtc(isset($row['changed_at']) ? (string) $row['changed_at'] : null),
+            ];
+        }
+
+        return $map;
+    }
+
     /** @param array<string, mixed> $row
      *  @return array<string, mixed>
      */
@@ -497,6 +673,7 @@ final class MySqlCatalogRepository implements CatalogRepositoryInterface
             'price_int' => (int) ($row['price_int'] ?? 0),
             'image_path' => isset($row['image_path']) && $row['image_path'] !== '' ? (string) $row['image_path'] : null,
             'is_active' => (bool) ($row['is_active'] ?? false),
+            'is_sold_out' => (bool) ($row['is_sold_out'] ?? false),
         ];
     }
 

@@ -193,6 +193,7 @@ $safeQr = Security::e($initialQrToken ?? '');
     tableError: '',
     loading: true,
     catalogError: '',
+    orderError: '',
     categories: [],
     menus: [],
     spiceLevels: [],
@@ -592,10 +593,15 @@ $safeQr = Security::e($initialQrToken ?? '');
 
     var grid = el('div', { class: 'menu view-' + state.viewMode });
     filtered.forEach(function (m) {
-      var unavailable = !m.is_available;
-      grid.appendChild(el('article', { class: 'c a food', style: 'display: flex; flex-direction: column; gap: 8px' }, [
+      var unavailable = Boolean(m.is_sold_out) || !m.is_available;
+      var cardChildren = [
         makeFullArt(m),
         makeThumb(m),
+      ];
+      if (unavailable) {
+        cardChildren.push(el('span', { class: 'menu-soldout-badge', text: 'Habis' }));
+      }
+      cardChildren.push(
         el('strong', { text: m.name }),
         el('div', { class: 'm', text: m.description || '' }),
         el('div', { class: 'row sp menu-price-row' }, [
@@ -605,6 +611,7 @@ $safeQr = Security::e($initialQrToken ?? '');
             type: 'button',
             disabled: unavailable,
             onClick: function () {
+              if (Boolean(m.is_sold_out) || !m.is_available) return;
               var defaultSpice = state.spiceLevels[1] || state.spiceLevels[0] || null;
               state.selMenuId = m.id;
               state.spiceId = defaultSpice ? defaultSpice.id : null;
@@ -617,8 +624,12 @@ $safeQr = Security::e($initialQrToken ?? '');
               render();
             },
           }, unavailable ? ['Habis'] : [svgEl(IC.Plus), 'Pilih']),
-        ]),
-      ]));
+        ])
+      );
+      grid.appendChild(el('article', {
+        class: unavailable ? 'c a food is-sold-out' : 'c a food',
+        style: 'display: flex; flex-direction: column; gap: 8px',
+      }, cardChildren));
     });
     rootEl.appendChild(grid);
 
@@ -630,6 +641,12 @@ $safeQr = Security::e($initialQrToken ?? '');
   function renderDetailPage() {
     var menu = findMenu(state.selMenuId);
     if (!menu) {
+      state.page = 'menu';
+      renderMenuPage();
+      return;
+    }
+    if (Boolean(menu.is_sold_out) || !menu.is_available) {
+      notifyToast(menu.name + ' sedang habis dan tidak dapat dipesan saat ini.', 'warning');
       state.page = 'menu';
       renderMenuPage();
       return;
@@ -718,6 +735,12 @@ $safeQr = Security::e($initialQrToken ?? '');
           class: 'b p',
           type: 'button',
           onClick: function () {
+            if (Boolean(menu.is_sold_out) || !menu.is_available) {
+              notifyToast(menu.name + ' sedang habis.', 'warning');
+              state.page = 'menu';
+              render();
+              return;
+            }
             var line = {
               menu_id: menu.id,
               spice_level_id: food ? state.spiceId : null,
@@ -725,6 +748,7 @@ $safeQr = Security::e($initialQrToken ?? '');
               note: String(state.note || '').trim(),
               qty: state.qty,
             };
+            state.orderError = '';
             if (state.editIndex === null) {
               state.cart.push(line);
               state.page = 'menu';
@@ -842,8 +866,17 @@ $safeQr = Security::e($initialQrToken ?? '');
     rootEl.appendChild(el('h1', { style: 'margin: 0; font-size: 24px', text: isConfirm ? 'Konfirmasi pesanan' : 'Keranjang' }));
 
     if (!state.cart.length) {
+      state.orderError = '';
       rootEl.appendChild(el('div', { class: 'c', text: 'Keranjang masih kosong. Pilih menu dulu.' }));
       return;
+    }
+
+    if (state.orderError) {
+      rootEl.appendChild(el('div', {
+        class: 'order-error-banner',
+        role: 'alert',
+        text: state.orderError,
+      }));
     }
 
     var customerField = buildCustomerNameField();
@@ -858,10 +891,18 @@ $safeQr = Security::e($initialQrToken ?? '');
 
     state.cart.forEach(function (line, idx) {
       var menu = findMenu(line.menu_id);
+      var itemMissing = !menu;
+      var itemSoldOut = menu && (Boolean(menu.is_sold_out) || !menu.is_available);
       var unit = computeLineUnit(menu, line.spice_level_id, line.addon_ids);
-      var row = el('div', { class: 'c a row sp' }, [
+      var titleChildren = [el('strong', { text: line.qty + '× ' + (menu ? menu.name : 'Menu') })];
+      if (itemSoldOut) {
+        titleChildren.push(el('span', { class: 'cart-soldout-badge', text: 'Habis' }));
+      } else if (itemMissing) {
+        titleChildren.push(el('span', { class: 'cart-soldout-badge', text: 'Tidak tersedia' }));
+      }
+      var row = el('div', { class: (itemSoldOut || itemMissing) ? 'c a row sp is-cart-unavailable' : 'c a row sp' }, [
         el('div', {}, [
-          el('strong', { text: line.qty + '× ' + (menu ? menu.name : 'Menu') }),
+          el('div', { class: 'row', style: 'gap: 6px; align-items: center' }, titleChildren),
           el('div', { class: 'm', text: formatCartInfo(line, menu) }),
           el('strong', { text: rp(unit * line.qty) }),
         ]),
@@ -873,6 +914,7 @@ $safeQr = Security::e($initialQrToken ?? '');
             type: 'button',
             'aria-label': 'Ubah pesanan',
             'data-tip': 'Ubah pesanan',
+            disabled: Boolean(itemSoldOut || itemMissing),
             onClick: function () {
               state.selMenuId = line.menu_id;
               state.spiceId = line.spice_level_id;
@@ -891,6 +933,7 @@ $safeQr = Security::e($initialQrToken ?? '');
             'data-tip': 'Hapus dari keranjang',
             onClick: function () {
               state.cart.splice(idx, 1);
+              state.orderError = '';
               render();
             },
           }, [svgEl(IC.Trash), el('span', { class: 't', text: 'Hapus' })]),
@@ -1093,14 +1136,20 @@ $safeQr = Security::e($initialQrToken ?? '');
       var res = await api.post('/api/public/orders', payload);
       state.sending = false;
       if (!res.ok) {
-        if (res.status === 422 && String(res.error || '').toLowerCase().indexOf('nama customer') !== -1) {
-          state.customerNameError = res.error;
+        var errText = res.error || 'Pesanan gagal dikirim.';
+        state.orderError = errText;
+        if (res.status === 422 && String(errText).toLowerCase().indexOf('nama customer') !== -1) {
+          state.customerNameError = errText;
         }
-        notifyToast(res.error || 'Pesanan gagal dikirim.', 'error');
+        notifyToast(errText, 'error');
         render();
+        // Muat ulang katalog di latar belakang agar badge Habis langsung terbaru,
+        // tanpa menghapus atau mengubah isi keranjang pelanggan.
+        refreshCatalogOnly();
         return;
       }
       state.cart = [];
+      state.orderError = '';
       state.customerNameError = '';
       state.page = 'status';
       notifyToast('Pesanan berhasil dikirim ke dapur.', 'success');
@@ -1109,6 +1158,22 @@ $safeQr = Security::e($initialQrToken ?? '');
       state.sending = false;
       notifyToast('Terjadi gangguan jaringan saat mengirim pesanan.', 'error');
       render();
+    }
+  }
+
+  async function refreshCatalogOnly() {
+    try {
+      var menuRes = await api.get('/api/public/menu');
+      if (menuRes && menuRes.ok && menuRes.data) {
+        state.categories = Array.isArray(menuRes.data.categories) ? menuRes.data.categories : [];
+        state.menus = Array.isArray(menuRes.data.menus) ? menuRes.data.menus : [];
+        state.spiceLevels = Array.isArray(menuRes.data.spice_levels) ? menuRes.data.spice_levels : [];
+        state.addons = Array.isArray(menuRes.data.addons) ? menuRes.data.addons : [];
+        state.catalogError = '';
+        render();
+      }
+    } catch (_) {
+      // Abaikan jika gagal memuat ulang katalog di latar belakang.
     }
   }
 
