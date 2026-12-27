@@ -24,9 +24,69 @@
   var iconEyeClosed = document.getElementById("icon-eye-closed");
   var submitBtn = document.getElementById("submit-btn");
   var submitSpinner = document.getElementById("submit-spinner");
+  var submitIcon = document.getElementById("submit-icon");
   var submitLabel = document.getElementById("submit-label");
   var alertBox = document.getElementById("login-alert");
   var alertText = document.getElementById("login-alert-text");
+  var themeToggleBtn = document.getElementById("theme-toggle");
+  var iconThemeMoon = document.getElementById("icon-theme-moon");
+  var iconThemeSun = document.getElementById("icon-theme-sun");
+
+  var THEME_STORAGE_KEY = "login_theme";
+
+  function applyTheme(mode) {
+    var isDark = mode === "dark";
+    document.documentElement.classList.toggle("dark", isDark);
+    if (iconThemeMoon && iconThemeSun) {
+      iconThemeMoon.toggleAttribute("hidden", isDark);
+      iconThemeSun.toggleAttribute("hidden", !isDark);
+    }
+    if (themeToggleBtn) {
+      var label = isDark ? "Aktifkan mode terang" : "Aktifkan mode gelap";
+      var tip = isDark ? "Mode terang" : "Mode gelap";
+      themeToggleBtn.setAttribute("aria-pressed", isDark ? "true" : "false");
+      themeToggleBtn.setAttribute("aria-label", label);
+      themeToggleBtn.setAttribute("data-tip", tip);
+      themeToggleBtn.setAttribute("title", tip);
+    }
+  }
+
+  function initTheme() {
+    var saved = "light";
+    try {
+      saved =
+        window.localStorage.getItem(THEME_STORAGE_KEY) === "dark"
+          ? "dark"
+          : "light";
+    } catch (_e) {
+      saved = document.documentElement.classList.contains("dark")
+        ? "dark"
+        : "light";
+    }
+    applyTheme(saved);
+    if (document.body) {
+      window.requestAnimationFrame(function () {
+        document.body.classList.add("theme-ready");
+      });
+    }
+  }
+
+  function toggleTheme() {
+    var nextMode = document.documentElement.classList.contains("dark")
+      ? "light"
+      : "dark";
+    applyTheme(nextMode);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextMode);
+    } catch (_e) {
+      // Abaikan jika penyimpanan browser diblokir.
+    }
+  }
+
+  initTheme();
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", toggleTheme);
+  }
 
   if (!form || !usernameInput || !passwordInput || !submitBtn) {
     return;
@@ -36,8 +96,8 @@
 
   function showError(message, variant) {
     if (!alertBox || !alertText) return;
-    alertBox.className =
-      "alert " + (variant === "warning" ? "alert-warning" : "alert-error");
+    var isWarning = variant === "warning";
+    alertBox.className = "lg-err" + (isWarning ? " is-warning" : "");
     alertText.textContent = String(
       message || "Gagal masuk. Silakan coba lagi.",
     );
@@ -62,6 +122,9 @@
     if (submitSpinner) {
       submitSpinner.hidden = !loading;
     }
+    if (submitIcon) {
+      submitIcon.toggleAttribute("hidden", loading);
+    }
     if (submitLabel) {
       submitLabel.textContent = loading ? "Memproses..." : "Masuk";
     }
@@ -74,6 +137,10 @@
     toggleBtn.setAttribute("aria-pressed", showing ? "false" : "true");
     toggleBtn.setAttribute(
       "aria-label",
+      showing ? "Tampilkan password" : "Sembunyikan password",
+    );
+    toggleBtn.setAttribute(
+      "title",
       showing ? "Tampilkan password" : "Sembunyikan password",
     );
     if (iconEyeOpen && iconEyeClosed) {

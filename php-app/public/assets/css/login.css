@@ -586,3 +586,591 @@ body {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* =====================================================================
+ * Redesign Halaman Login (mengacu pada desain revisi Kasir.dc.html)
+ * Terisolasi di html.login-root / body.login-page agar tidak memengaruhi
+ * halaman workspace_placeholder.php maupun halaman lainnya.
+ * ===================================================================== */
+
+html.login-root {
+  --lg-bg: #F5F7F9;
+  --lg-card: #FFFFFF;
+  --lg-ink: #171923;
+  --lg-mute: #555B6B;
+  --lg-line: #DDE2E8;
+  --lg-primary: #08B0C7;
+  --lg-primary-hover: #069BB0;
+  --lg-primary-active: #05889B;
+  --lg-wave-1: #FFFFFF;
+  --lg-wave-2: #C9D2DC;
+  --lg-wave-3: #08B0C7;
+  --lg-err-bg: #FDE2E2;
+  --lg-err-ink: #9F1C1C;
+  --lg-err-border: #F5B8B8;
+  --lg-warn-bg: #FFF0CC;
+  --lg-warn-ink: #754C00;
+  --lg-warn-border: #F2D388;
+  --lg-tip-bg: #171923;
+  --lg-tip-ink: #FFFFFF;
+  color-scheme: light;
+}
+
+html.login-root.dark {
+  --lg-bg: #171923;
+  --lg-card: #222535;
+  --lg-ink: #F4F5F8;
+  --lg-mute: #B4B9C9;
+  --lg-line: #383C50;
+  --lg-wave-1: #222535;
+  --lg-wave-2: #3A4058;
+  --lg-wave-3: #08B0C7;
+  --lg-err-bg: rgba(159, 28, 28, 0.24);
+  --lg-err-ink: #FFB4B4;
+  --lg-err-border: rgba(255, 138, 138, 0.36);
+  --lg-warn-bg: rgba(117, 76, 0, 0.3);
+  --lg-warn-ink: #FFD67A;
+  --lg-warn-border: rgba(255, 214, 122, 0.36);
+  --lg-tip-bg: #F4F5F8;
+  --lg-tip-ink: #171923;
+  color-scheme: dark;
+}
+
+body.login-page {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--lg-card);
+  color: var(--lg-ink);
+  overflow-x: hidden;
+}
+
+body.login-page.theme-ready,
+body.login-page.theme-ready .lg,
+body.login-page.theme-ready .lg-w1,
+body.login-page.theme-ready .lg-w2,
+body.login-page.theme-ready .lg-theme,
+body.login-page.theme-ready .lg-field {
+  transition: background-color 220ms ease, color 220ms ease, border-color 220ms ease, fill 220ms ease;
+}
+
+.lg {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(360px, 46%) 1fr;
+  min-height: 100vh;
+  width: 100%;
+  background-color: var(--lg-card);
+  color: var(--lg-ink);
+}
+
+.lg-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  display: block;
+}
+
+/* Theme toggle button (top-left, matches Kasir.dc.html .lg-theme) */
+.lg-theme {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 4;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--lg-line);
+  background-color: var(--lg-card);
+  color: var(--lg-ink);
+  cursor: pointer;
+  transition: transform 150ms ease, background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.lg-theme:hover {
+  transform: translateY(-1px);
+  border-color: var(--lg-primary);
+}
+
+.lg-theme:active {
+  transform: scale(0.96);
+}
+
+.lg-theme:focus-visible {
+  outline: 3px solid var(--lg-primary);
+  outline-offset: 2px;
+}
+
+.lg-theme:hover::after,
+.lg-theme:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  background-color: var(--lg-tip-bg);
+  color: var(--lg-tip-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 5px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+/* Left form column */
+.lg-form {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 72px 32px 32px;
+  min-width: 0;
+}
+
+.lg-box {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: lgIn 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes lgIn {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+.lg-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--lg-ink);
+}
+
+.lg-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background-color: #171923;
+  color: #08B0C7;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.lg-brand-name {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.lg-title {
+  margin: 8px 0 0;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--lg-ink);
+}
+
+.lg-subtitle {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--lg-mute);
+  text-wrap: balance;
+}
+
+.lg-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lg-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--lg-ink);
+}
+
+.lg-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 6px 0 16px;
+  border: 1px solid var(--lg-mute);
+  border-radius: 99px;
+  background-color: var(--lg-card);
+  color: var(--lg-mute);
+  transition: border-color 180ms ease, box-shadow 180ms ease, color 180ms ease, background-color 180ms ease;
+}
+
+.lg-field:hover:not(:has(input:disabled)) {
+  border-color: var(--lg-ink);
+}
+
+.lg-field:focus-within {
+  border-color: var(--lg-primary);
+  box-shadow: 0 0 0 4px rgba(8, 176, 199, 0.25);
+  color: var(--lg-ink);
+}
+
+.lg-field:has(input:disabled) {
+  background-color: var(--lg-bg);
+  opacity: 0.72;
+}
+
+.lg-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background-color: transparent;
+  color: var(--lg-ink);
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.lg-field input::placeholder {
+  color: var(--lg-mute);
+  opacity: 0.85;
+}
+
+.lg-field input:disabled {
+  cursor: not-allowed;
+}
+
+/* Keep browser autofill consistent across light & dark modes */
+.lg-field input:-webkit-autofill,
+.lg-field input:-webkit-autofill:hover,
+.lg-field input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--lg-ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--lg-card) inset;
+  caret-color: var(--lg-ink);
+  border-radius: 99px;
+}
+
+.lg-eye {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 99px;
+  background-color: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.lg-eye:hover:not(:disabled) {
+  background-color: var(--lg-bg);
+  color: var(--lg-ink);
+}
+
+.lg-eye:focus-visible {
+  outline: 3px solid var(--lg-primary);
+  outline-offset: -2px;
+}
+
+.lg-eye:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Alert messages (keeps exact class hook used by login.js) */
+.lg-err {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid var(--lg-err-border);
+  background-color: var(--lg-err-bg);
+  color: var(--lg-err-ink);
+  overflow-wrap: break-word;
+  animation: lgShake 280ms ease;
+}
+
+.lg-err .lg-icon {
+  margin-top: 1px;
+}
+
+.lg-err.is-warning {
+  background-color: var(--lg-warn-bg);
+  color: var(--lg-warn-ink);
+  border-color: var(--lg-warn-border);
+}
+
+@keyframes lgShake {
+  25% {
+    transform: translateX(-5px);
+  }
+  75% {
+    transform: translateX(5px);
+  }
+}
+
+/* Primary rounded-full submit button */
+.lg-go {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 6px;
+  padding: 12px 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(23, 25, 35, 0.08);
+  border-radius: 99px;
+  background-color: var(--lg-primary);
+  color: #171923;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 150ms ease, opacity 150ms ease;
+}
+
+.lg-go:hover:not(:disabled) {
+  background-color: var(--lg-primary-hover);
+  transform: translateY(-1px);
+}
+
+.lg-go:active:not(:disabled) {
+  background-color: var(--lg-primary-active);
+  transform: scale(0.98);
+}
+
+.lg-go:focus-visible {
+  outline: 3px solid var(--lg-primary);
+  outline-offset: 2px;
+}
+
+.lg-go:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.lg-spinner {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2.5px solid rgba(23, 25, 35, 0.25);
+  border-top-color: #171923;
+  animation: spin 0.7s linear infinite;
+}
+
+.lg-hint {
+  margin-top: 4px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--lg-mute);
+}
+
+/* Right wave illustration panel */
+.lg-art {
+  position: relative;
+  overflow: hidden;
+  background-color: #171923;
+  min-height: 100%;
+}
+
+.lg-art svg.lg-blob,
+.lg-art svg.lg-wv,
+.lg-art svg.lg-wh {
+  position: absolute;
+  pointer-events: none;
+}
+
+.lg-blob {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  animation: lgFade 800ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes lgFade {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+.lg-wv {
+  left: -1px;
+  top: 0;
+  width: min(46%, 280px);
+  height: 100%;
+}
+
+.lg-wh {
+  display: none;
+}
+
+.lg-w1 {
+  fill: var(--lg-wave-1);
+}
+
+.lg-w2 {
+  fill: var(--lg-wave-2);
+}
+
+.lg-w3 {
+  fill: var(--lg-wave-3);
+}
+
+.lg-wv path,
+.lg-wh path {
+  filter: drop-shadow(5px 4px 8px rgba(0, 0, 0, 0.35));
+}
+
+.lg-mark {
+  position: absolute;
+  right: 32px;
+  bottom: 28px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: 800;
+  background-color: rgba(23, 25, 35, 0.6);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  padding: 12px 16px;
+  border-radius: 16px;
+}
+
+.lg-mark-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: #08B0C7;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Tablet refinement */
+@media (max-width: 960px) and (min-width: 700px) {
+  .lg {
+    grid-template-columns: minmax(340px, 54%) 1fr;
+  }
+
+  .lg-form {
+    padding: 72px 24px 32px;
+  }
+
+  .lg-wv {
+    width: min(44%, 200px);
+  }
+
+  .lg-mark {
+    right: 20px;
+    bottom: 20px;
+    padding: 10px 14px;
+    font-size: 14px;
+  }
+}
+
+/* Mobile stacked layout (wave art on top, form below) */
+@media (max-width: 699px) {
+  .lg {
+    grid-template-columns: 1fr;
+    grid-template-rows: 190px 1fr;
+  }
+
+  .lg-art {
+    order: -1;
+    min-height: 0;
+  }
+
+  .lg-wv,
+  .lg-mark {
+    display: none;
+  }
+
+  .lg-wh {
+    display: block;
+    left: 0;
+    bottom: -1px;
+    width: 100%;
+    height: 100px;
+  }
+
+  .lg-form {
+    align-items: flex-start;
+    padding: 12px 24px 36px;
+  }
+
+  .lg-box {
+    max-width: 400px;
+  }
+
+  .lg-theme {
+    top: 16px;
+    left: 16px;
+    background-color: var(--lg-card);
+  }
+
+  .lg-field input {
+    font-size: 16px;
+  }
+}
+
+@media (pointer: coarse) {
+  .lg-theme {
+    width: 44px;
+    height: 44px;
+  }
+
+  .lg-theme::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg *,
+  .lg *::before,
+  .lg *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
