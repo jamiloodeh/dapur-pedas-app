@@ -3383,14 +3383,11 @@
         acRow.appendChild(statusChip);
 
         var acBtns = createEl('div', 'rk-ac-btns');
+        acBtns.appendChild(buildRkToggleBtn(isActiveFlag, 'Meja ' + code, function () { toggleTableActive(tbl); }, true));
         acBtns.appendChild(buildRkIconBtn('rk-dl-neutral rk-meja-icbtn', ICONS.print, 'Cetak QR ' + code, openPrint));
         acBtns.appendChild(buildRkIconBtn('rk-dl-neutral rk-meja-icbtn', ICONS.refresh, 'Regenerasi QR ' + code, openRegen));
         acRow.appendChild(acBtns);
         bd.appendChild(acRow);
-
-        var toggleRow = createEl('div', 'rk-meja-toggle-row');
-        toggleRow.appendChild(buildRkToggleBtn(isActiveFlag, 'Meja ' + code, function () { toggleTableActive(tbl); }, true));
-        bd.appendChild(toggleRow);
 
         if (hasActiveSession) {
           var closeBtn = createEl('button', 'rk-ts');

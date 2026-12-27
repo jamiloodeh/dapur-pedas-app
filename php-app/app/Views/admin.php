@@ -728,7 +728,7 @@ $userRoleAvatarClass = match ($userRoleKey) {
                 </div>
 
                 <div class="rgw">
-                    <div id="tables-grid" class="rg m rg-tables"></div>
+                    <div id="tables-grid" class="rg m"></div>
                 </div>
             </section>
 
@@ -785,7 +785,7 @@ $userRoleAvatarClass = match ($userRoleKey) {
                 </div>
 
                 <div class="rgw">
-                    <div id="staff-grid" class="rg m rg-staff"></div>
+                    <div id="staff-grid" class="rg m"></div>
                 </div>
             </section>
 
