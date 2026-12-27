@@ -4144,4 +4144,180 @@ body.admin-app[data-theme="dark"] .settings-cat-btn.is-active {
   }
 }
 
+/* ===== STAFF PROFILE PHOTO AVATARS & FORM CONTROL ===== */
+.staff-card-avatar {
+  position: absolute;
+  left: 50%;
+  top: 40px;
+  transform: translateX(-50%);
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(255, 255, 255, 0.2);
+  border: 3px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
+  color: #ffffff;
+  z-index: 1;
+}
+
+.staff-card-avatar .staff-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.staff-card-avatar .staff-avatar-initials {
+  font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  user-select: none;
+}
+
+.staff-list-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--navy);
+  color: #ffffff;
+  border: 1px solid var(--line);
+}
+
+.staff-list-avatar.is-admin {
+  background-color: #9d0a62;
+}
+
+.staff-list-avatar.is-dapur {
+  background-color: #9a3412;
+}
+
+.staff-list-avatar.is-kasir {
+  background-color: #0a7f91;
+}
+
+.staff-list-avatar .staff-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.staff-list-avatar .staff-avatar-initials {
+  font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  user-select: none;
+}
+
+.staff-avatar-initials[hidden] {
+  display: none;
+}
+
+.staff-photo-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--line);
+  background-color: var(--card-subtle);
+}
+
+.staff-photo-preview {
+  width: 76px;
+  height: 76px;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--navy);
+  color: #ffffff;
+  border: 2px solid var(--line-strong);
+}
+
+.staff-photo-preview.is-admin {
+  background-color: #9d0a62;
+}
+
+.staff-photo-preview.is-dapur {
+  background-color: #9a3412;
+}
+
+.staff-photo-preview.is-kasir {
+  background-color: #0a7f91;
+}
+
+.staff-photo-preview .staff-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.staff-photo-preview .staff-avatar-initials {
+  font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  user-select: none;
+}
+
+.staff-photo-body {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.staff-photo-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mute);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.staff-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.staff-photo-pick-btn {
+  cursor: pointer;
+}
+
+.staff-photo-error {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.staff-photo-error[hidden] {
+  display: none;
+}
+
 

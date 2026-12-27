@@ -360,53 +360,92 @@ final class AdminService
     /** @return array<int, array<string, mixed>> */
     public function listStaff(): array
     {
-        return array_map(static fn(User $u): array => $u->toPublicArray(), $this->staff->listAll());
+        return array_map(fn (User $u): array => $this->formatStaffPublic($u), $this->staff->listAll());
     }
 
     /** @param array<string, mixed> $input
      *  @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
      */
-    public function createStaff(array $input): array
+    public function createStaff(array $input, ?string $photoPath = null): array
     {
+        $cleanPhoto = $photoPath !== null ? trim($photoPath) : null;
+        if ($cleanPhoto === '') {
+            $cleanPhoto = null;
+        }
+        $cleanup = static function () use ($cleanPhoto): void {
+            if ($cleanPhoto !== null) {
+                Upload::deleteStaffPhoto($cleanPhoto);
+            }
+        };
+
         $name = trim((string) ($input['name'] ?? ''));
         $username = trim((string) ($input['username'] ?? ''));
         $role = trim((string) ($input['role'] ?? ''));
         $password = (string) ($input['password'] ?? '');
 
         if ($name === '' || mb_strlen($name, 'UTF-8') > 100) {
+            $cleanup();
             return ['ok' => false, 'status' => 422, 'error' => 'Nama staf wajib diisi.'];
         }
         if ($username === '' || !preg_match('/^[A-Za-z0-9._-]{3,60}$/', $username)) {
+            $cleanup();
             return ['ok' => false, 'status' => 422, 'error' => 'Username 3–60 karakter (huruf, angka, titik, "-", "_").'];
         }
         if (!User::isValidRole($role)) {
+            $cleanup();
             return ['ok' => false, 'status' => 422, 'error' => 'Role harus Dapur, Kasir, atau Admin.'];
         }
         if (!Security::isValidNewPassword($password, $this->passwordMinLength)) {
+            $cleanup();
             return ['ok' => false, 'status' => 422, 'error' => 'Password awal minimal ' . $this->passwordMinLength . ' karakter.'];
         }
+        if ($cleanPhoto !== null && preg_match('#^/assets/images/staff/[a-f0-9]{32}\.(?:jpg|png|webp)$#', $cleanPhoto) !== 1) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Path foto profil tidak valid.'];
+        }
         if ($this->staff->findByUsername($username) !== null) {
+            $cleanup();
             return ['ok' => false, 'status' => 409, 'error' => 'Username sudah digunakan.'];
         }
 
-        $created = $this->staff->create([
-            'name' => $name,
-            'username' => $username,
-            'role' => $role,
-            'password_hash' => Security::hashPassword($password),
-            'is_active' => true,
-        ]);
+        try {
+            $created = $this->staff->create([
+                'name' => $name,
+                'username' => $username,
+                'role' => $role,
+                'password_hash' => Security::hashPassword($password),
+                'is_active' => true,
+                'photo_path' => $cleanPhoto,
+            ]);
+        } catch (\Throwable $e) {
+            $cleanup();
+            throw $e;
+        }
 
-        return ['ok' => true, 'status' => 201, 'data' => $created->toPublicArray()];
+        return ['ok' => true, 'status' => 201, 'data' => $this->formatStaffPublic($created)];
     }
 
     /** @param array<string, mixed> $input
      *  @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
      */
-    public function updateStaff(int $id, array $input): array
-    {
+    public function updateStaff(
+        int $id,
+        array $input,
+        ?string $newPhotoPath = null,
+        bool $removePhoto = false
+    ): array {
+        $cleanNewPhoto = $newPhotoPath !== null ? trim($newPhotoPath) : null;
+        if ($cleanNewPhoto === '') {
+            $cleanNewPhoto = null;
+        }
+        $cleanupNew = static function () use ($cleanNewPhoto): void {
+            if ($cleanNewPhoto !== null) {
+                Upload::deleteStaffPhoto($cleanNewPhoto);
+            }
+        };
+
         $existing = $this->staff->findById($id);
         if ($existing === null) {
+            $cleanupNew();
             return ['ok' => false, 'status' => 404, 'error' => 'Staf tidak ditemukan.'];
         }
 
@@ -417,19 +456,69 @@ final class AdminService
             : $existing->isActive;
 
         if ($name === '' || mb_strlen($name, 'UTF-8') > 100) {
+            $cleanupNew();
             return ['ok' => false, 'status' => 422, 'error' => 'Nama staf wajib diisi.'];
         }
         if (!User::isValidRole($role)) {
+            $cleanupNew();
             return ['ok' => false, 'status' => 422, 'error' => 'Role harus Dapur, Kasir, atau Admin.'];
         }
+        if ($cleanNewPhoto !== null && preg_match('#^/assets/images/staff/[a-f0-9]{32}\.(?:jpg|png|webp)$#', $cleanNewPhoto) !== 1) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Path foto profil tidak valid.'];
+        }
 
-        $updated = $this->staff->update($id, [
+        $oldPhotoPath = $existing->photoPath;
+        $payload = [
             'name' => $name,
             'role' => $role,
             'is_active' => $isActive,
-        ]);
+        ];
+        if ($cleanNewPhoto !== null) {
+            $payload['photo_path'] = $cleanNewPhoto;
+        } elseif ($removePhoto) {
+            $payload['photo_path'] = null;
+        }
 
-        return ['ok' => true, 'status' => 200, 'data' => $updated->toPublicArray()];
+        try {
+            $updated = $this->staff->update($id, $payload);
+        } catch (\Throwable $e) {
+            $cleanupNew();
+            throw $e;
+        }
+
+        if ($cleanNewPhoto !== null && $oldPhotoPath !== null && $oldPhotoPath !== $cleanNewPhoto) {
+            Upload::deleteStaffPhoto($oldPhotoPath);
+        } elseif ($removePhoto && $cleanNewPhoto === null && $oldPhotoPath !== null) {
+            Upload::deleteStaffPhoto($oldPhotoPath);
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->formatStaffPublic($updated)];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function removeStaffPhoto(int $id): array
+    {
+        $existing = $this->staff->findById($id);
+        if ($existing === null) {
+            return ['ok' => false, 'status' => 404, 'error' => 'Staf tidak ditemukan.'];
+        }
+
+        $oldPhotoPath = $existing->photoPath;
+        $updated = $this->staff->update($id, ['photo_path' => null]);
+
+        if ($oldPhotoPath !== null) {
+            Upload::deleteStaffPhoto($oldPhotoPath);
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $this->formatStaffPublic($updated)];
+    }
+
+    /** @return array<string, mixed> */
+    private function formatStaffPublic(User $user): array
+    {
+        $data = $user->toPublicArray();
+        $data['photo_url'] = Upload::resolveStaffPhotoUrl($user->photoPath);
+        return $data;
     }
 
     /** @return array{ok: bool, status: int, error?: string} */

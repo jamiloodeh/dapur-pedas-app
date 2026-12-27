@@ -198,6 +198,9 @@ return static function (string $method, string $path, array $appConfig): never {
     if ($method === 'POST' && preg_match('#^/api/admin/staff/(\d+)/reset-password$#', $normalizedPath, $m)) {
         $adminController->resetStaffPassword((int) $m[1]);
     }
+    if ($method === 'DELETE' && preg_match('#^/api/admin/staff/(\d+)/photo$#', $normalizedPath, $m)) {
+        $adminController->deleteStaffPhoto((int) $m[1]);
+    }
 
     // ---- Admin: Pengaturan, Profil, & Password ----
     if ($method === 'GET' && $normalizedPath === '/api/admin/settings') {

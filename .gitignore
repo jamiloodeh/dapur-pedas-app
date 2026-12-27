@@ -6,3 +6,5 @@ php-app/storage/rate_limits/*.json
 php-app/storage/rate_limits/orders/
 php-app/public/assets/images/menus/
 php-app/public/assets/images/logo/
+php-app/public/assets/images/staff/*
+!php-app/public/assets/images/staff/.htaccess

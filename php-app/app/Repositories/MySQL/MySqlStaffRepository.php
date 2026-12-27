@@ -13,7 +13,7 @@ use RuntimeException;
 final class MySqlStaffRepository implements StaffRepositoryInterface
 {
     private const TABLE = 'users';
-    private const SELECT_FIELDS = 'id, name, username, password_hash, role, is_active, created_at, updated_at';
+    private const SELECT_FIELDS = 'id, name, username, password_hash, role, is_active, photo_path, created_at, updated_at';
 
     public function __construct(
         private readonly Database $db,
@@ -67,15 +67,19 @@ final class MySqlStaffRepository implements StaffRepositoryInterface
     public function create(array $data): User
     {
         $now = Database::nowUtcSql();
+        $photoPath = isset($data['photo_path']) && trim((string) $data['photo_path']) !== ''
+            ? trim((string) $data['photo_path'])
+            : null;
         $stmt = $this->db->pdo()->prepare(
-            'INSERT INTO ' . self::TABLE . ' (name, username, password_hash, role, is_active, created_at, updated_at) '
-            . 'VALUES (:name, :username, :password_hash, :role, :is_active, :created_at, :updated_at)'
+            'INSERT INTO ' . self::TABLE . ' (name, username, password_hash, role, is_active, photo_path, created_at, updated_at) '
+            . 'VALUES (:name, :username, :password_hash, :role, :is_active, :photo_path, :created_at, :updated_at)'
         );
         $stmt->bindValue(':name', (string) ($data['name'] ?? ''), PDO::PARAM_STR);
         $stmt->bindValue(':username', trim((string) ($data['username'] ?? '')), PDO::PARAM_STR);
         $stmt->bindValue(':password_hash', (string) ($data['password_hash'] ?? ''), PDO::PARAM_STR);
         $stmt->bindValue(':role', (string) ($data['role'] ?? ''), PDO::PARAM_STR);
         $stmt->bindValue(':is_active', ((bool) ($data['is_active'] ?? true)) ? 1 : 0, PDO::PARAM_INT);
+        $stmt->bindValue(':photo_path', $photoPath, $photoPath === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $stmt->bindValue(':created_at', $now, PDO::PARAM_STR);
         $stmt->bindValue(':updated_at', $now, PDO::PARAM_STR);
 
@@ -126,6 +130,12 @@ final class MySqlStaffRepository implements StaffRepositoryInterface
             $sets[] = 'is_active = :is_active';
             $params[':is_active'] = [((bool) $data['is_active']) ? 1 : 0, PDO::PARAM_INT];
         }
+        if (array_key_exists('photo_path', $data)) {
+            $rawPhoto = $data['photo_path'] !== null ? trim((string) $data['photo_path']) : '';
+            $photoPath = $rawPhoto !== '' ? $rawPhoto : null;
+            $sets[] = 'photo_path = :photo_path';
+            $params[':photo_path'] = [$photoPath, $photoPath === null ? PDO::PARAM_NULL : PDO::PARAM_STR];
+        }
 
         $sets[] = 'updated_at = :updated_at';
         $params[':updated_at'] = [Database::nowUtcSql(), PDO::PARAM_STR];
@@ -164,6 +174,7 @@ final class MySqlStaffRepository implements StaffRepositoryInterface
             'password_hash' => (string) ($row['password_hash'] ?? ''),
             'role' => (string) ($row['role'] ?? ''),
             'is_active' => (bool) ($row['is_active'] ?? false),
+            'photo_path' => isset($row['photo_path']) && trim((string) $row['photo_path']) !== '' ? trim((string) $row['photo_path']) : null,
             'created_at' => isset($row['created_at']) ? Database::toIsoUtc((string) $row['created_at']) : null,
             'updated_at' => isset($row['updated_at']) ? Database::toIsoUtc((string) $row['updated_at']) : null,
         ]);

@@ -171,14 +171,69 @@ final class AdminController
     {
         $this->auth->requireRole([User::ROLE_ADMIN]);
         $input = $this->readInputAndVerifyCsrf();
-        $this->guard(fn (): array => $this->admin->createStaff($input));
+
+        $photoPath = null;
+        if (
+            isset($_FILES['photo'])
+            && is_array($_FILES['photo'])
+            && (int) ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
+        ) {
+            $upload = Upload::saveStaffPhoto($_FILES['photo']);
+            if (!$upload['ok'] || !isset($upload['path'])) {
+                Response::json(['ok' => false, 'error' => $upload['error'] ?? 'Upload foto profil gagal.'], 422);
+            }
+            $photoPath = (string) $upload['path'];
+        }
+
+        $this->guard(function () use ($input, $photoPath): array {
+            try {
+                return $this->admin->createStaff($input, $photoPath);
+            } catch (\Throwable $e) {
+                if ($photoPath !== null) {
+                    Upload::deleteStaffPhoto($photoPath);
+                }
+                throw $e;
+            }
+        });
     }
 
     public function updateStaff(int $id): never
     {
         $this->auth->requireRole([User::ROLE_ADMIN]);
         $input = $this->readInputAndVerifyCsrf();
-        $this->guard(fn (): array => $this->admin->updateStaff($id, $input));
+
+        $photoPath = null;
+        if (
+            isset($_FILES['photo'])
+            && is_array($_FILES['photo'])
+            && (int) ($_FILES['photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
+        ) {
+            $upload = Upload::saveStaffPhoto($_FILES['photo']);
+            if (!$upload['ok'] || !isset($upload['path'])) {
+                Response::json(['ok' => false, 'error' => $upload['error'] ?? 'Upload foto profil gagal.'], 422);
+            }
+            $photoPath = (string) $upload['path'];
+        }
+
+        $removePhoto = filter_var($input['remove_photo'] ?? false, FILTER_VALIDATE_BOOL);
+
+        $this->guard(function () use ($id, $input, $photoPath, $removePhoto): array {
+            try {
+                return $this->admin->updateStaff($id, $input, $photoPath, $removePhoto);
+            } catch (\Throwable $e) {
+                if ($photoPath !== null) {
+                    Upload::deleteStaffPhoto($photoPath);
+                }
+                throw $e;
+            }
+        });
+    }
+
+    public function deleteStaffPhoto(int $id): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->removeStaffPhoto($id));
     }
 
     public function resetStaffPassword(int $id): never

@@ -25,12 +25,15 @@ final class User
         public readonly bool $isActive,
         public readonly ?string $createdAt = null,
         public readonly ?string $updatedAt = null,
+        public readonly ?string $photoPath = null,
     ) {
     }
 
     /** @param array<string, mixed> $row */
     public static function fromArray(array $row): self
     {
+        $rawPhoto = isset($row['photo_path']) ? trim((string) $row['photo_path']) : '';
+
         return new self(
             id: (int) ($row['id'] ?? 0),
             name: (string) ($row['name'] ?? ''),
@@ -40,6 +43,7 @@ final class User
             isActive: (bool) ($row['is_active'] ?? false),
             createdAt: isset($row['created_at']) ? (string) $row['created_at'] : null,
             updatedAt: isset($row['updated_at']) ? (string) $row['updated_at'] : null,
+            photoPath: $rawPhoto !== '' ? $rawPhoto : null,
         );
     }
 
@@ -55,6 +59,7 @@ final class User
             'username' => $this->username,
             'role' => $this->role,
             'is_active' => $this->isActive,
+            'photo_path' => $this->photoPath,
         ];
     }
 

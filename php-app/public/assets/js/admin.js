@@ -3374,6 +3374,56 @@
     }
   }
 
+  function getStaffInitials(name) {
+    var parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '?';
+    return parts.slice(0, 2).map(function (pt) {
+      return pt.charAt(0).toUpperCase();
+    }).join('');
+  }
+
+  function getStaffPhotoUrl(user) {
+    if (!user) return '';
+    var raw = user.photo_url ? String(user.photo_url).trim() : (user.photo_path ? String(user.photo_path).trim() : '');
+    if (!raw) return '';
+    var base = raw.split('?')[0];
+    if (!/^\/assets\/images\/staff\/[a-f0-9]{32}\.(?:jpg|png|webp)$/.test(base)) return '';
+    return raw;
+  }
+
+  function staffAvatarRoleClass(role) {
+    if (role === 'Admin') return 'is-admin';
+    if (role === 'Kasir') return 'is-kasir';
+    return 'is-dapur';
+  }
+
+  function buildStaffAvatar(user, sizeClass) {
+    var name = String((user && user.name) || '-');
+    var role = String((user && user.role) || '');
+    var initials = getStaffInitials(name);
+    var photoUrl = getStaffPhotoUrl(user);
+
+    var wrap = createEl('div', sizeClass + ' ' + staffAvatarRoleClass(role));
+    var fallback = createEl('span', 'staff-avatar-initials', initials);
+    fallback.setAttribute('aria-hidden', 'true');
+
+    if (photoUrl) {
+      var img = document.createElement('img');
+      img.className = 'staff-avatar-img';
+      img.setAttribute('src', photoUrl);
+      img.setAttribute('alt', 'Foto profil ' + name);
+      fallback.hidden = true;
+      img.addEventListener('error', function () {
+        img.remove();
+        fallback.hidden = false;
+      });
+      wrap.appendChild(img);
+    }
+
+    wrap.appendChild(fallback);
+    return wrap;
+  }
+
   function renderStaff() {
     var isList = setGridModeClass(staffGridEl, 'staff');
     var q = state.staffSearch.trim().toLowerCase();
@@ -3389,7 +3439,14 @@
       enterClass: 'is-entering',
       keyFn: function (user) { return String(user.id); },
       sigFn: function (user) {
-        return JSON.stringify([isList ? 'list' : 'card', user.name || '-', user.username || '-', user.role || '-', Boolean(user.is_active)]);
+        return JSON.stringify([
+          isList ? 'list' : 'card',
+          user.name || '-',
+          user.username || '-',
+          user.role || '-',
+          Boolean(user.is_active),
+          getStaffPhotoUrl(user),
+        ]);
       },
       buildFn: function (user) {
         var name = String(user.name || '-');
@@ -3400,6 +3457,7 @@
 
         if (isList) {
           var row = createEl('article', 'admin-list-row');
+          row.appendChild(buildStaffAvatar(user, 'staff-list-avatar'));
           var info = createEl('div', 'admin-list-info');
           info.appendChild(createEl('h3', 'admin-list-title', name));
           info.appendChild(createEl('span', 'admin-list-sub ocr', username));
@@ -3436,7 +3494,8 @@
 
         var wrap = createEl('div', 'rw');
         var card = createEl('article', 'rk menu ' + rkBgClassForRole(role));
-        card.appendChild(buildRkArtwork('person', 'Staf ' + name));
+        card.appendChild(buildStaffAvatar(user, 'staff-card-avatar'));
+        card.appendChild(createEl('div', 'rk-fade rk-fade-p'));
         card.appendChild(buildRkBadge(isActive ? 'rk-badge-ok' : 'rk-badge-off', isActive ? 'Aktif' : 'Nonaktif'));
         card.appendChild(buildRkEditBtn('Edit ' + name, function () { openStaffForm(user); }));
 
@@ -3462,6 +3521,10 @@
 
   function openStaffForm(existing) {
     var isEdit = Boolean(existing);
+    var savedPhotoUrl = isEdit ? getStaffPhotoUrl(existing) : '';
+    var stagedFile = null;
+    var removePhoto = false;
+
     var nameInput = createEl('input', 'input-control');
     nameInput.type = 'text';
     nameInput.maxLength = 100;
@@ -3490,12 +3553,171 @@
     pwInput.autocomplete = 'new-password';
     pwInput.required = !isEdit;
 
+    // Photo profile control
+    var photoSection = createEl('div', 'field-group');
+    photoSection.appendChild(createEl('span', 'field-label', 'Foto Profil (opsional)'));
+
+    var photoCard = createEl('div', 'staff-photo-field');
+    var previewWrap = createEl('div', 'staff-photo-preview ' + staffAvatarRoleClass(roleSelect.value));
+    var previewImg = document.createElement('img');
+    previewImg.className = 'staff-avatar-img';
+    previewImg.alt = 'Pratinjau foto profil staf';
+    previewImg.hidden = true;
+    var previewInitials = createEl('span', 'staff-avatar-initials', getStaffInitials(nameInput.value));
+    previewInitials.setAttribute('aria-hidden', 'true');
+    previewWrap.appendChild(previewImg);
+    previewWrap.appendChild(previewInitials);
+    photoCard.appendChild(previewWrap);
+
+    var photoBody = createEl('div', 'staff-photo-body');
+    var photoInputId = 'staff-photo-input-' + Date.now();
+    var photoInput = createEl('input', 'visually-hidden');
+    photoInput.id = photoInputId;
+    photoInput.type = 'file';
+    photoInput.accept = 'image/jpeg,image/png,image/webp';
+    photoBody.appendChild(photoInput);
+
+    var photoMeta = createEl('p', 'staff-photo-meta', '');
+    var photoErr = createEl('p', 'staff-photo-error', '');
+    photoErr.setAttribute('role', 'alert');
+    photoErr.hidden = true;
+    photoBody.appendChild(photoMeta);
+
+    var photoActions = createEl('div', 'staff-photo-actions');
+    var pickLabel = createEl('label', 'btn btn-secondary btn-sm staff-photo-pick-btn');
+    pickLabel.setAttribute('for', photoInputId);
+    var pickText = createEl('span', '', 'Unggah Foto');
+    pickLabel.appendChild(pickText);
+    photoActions.appendChild(pickLabel);
+
+    var deletePhotoBtn = createEl('button', 'btn btn-danger btn-sm', 'Hapus Foto');
+    deletePhotoBtn.type = 'button';
+    deletePhotoBtn.hidden = true;
+    photoActions.appendChild(deletePhotoBtn);
+
+    var cancelPhotoBtn = createEl('button', 'btn btn-secondary btn-sm', 'Batal');
+    cancelPhotoBtn.type = 'button';
+    cancelPhotoBtn.hidden = true;
+    photoActions.appendChild(cancelPhotoBtn);
+
+    photoBody.appendChild(photoActions);
+    photoBody.appendChild(photoErr);
+    photoBody.appendChild(createEl('span', 'field-hint', 'Format JPG, PNG, atau WebP (maks. 2 MB). Perubahan tersimpan setelah menekan Simpan.'));
+    photoCard.appendChild(photoBody);
+    photoSection.appendChild(photoCard);
+
+    function setPhotoError(msg) {
+      photoErr.textContent = msg || '';
+      photoErr.hidden = !msg;
+    }
+
+    function refreshPhotoPreview() {
+      previewWrap.className = 'staff-photo-preview ' + staffAvatarRoleClass(roleSelect.value);
+      previewInitials.textContent = getStaffInitials(nameInput.value);
+
+      var activeSrc = '';
+      if (state.previewObjectUrl) {
+        activeSrc = state.previewObjectUrl;
+      } else if (!removePhoto && savedPhotoUrl) {
+        activeSrc = savedPhotoUrl;
+      }
+
+      if (activeSrc) {
+        if (previewImg.getAttribute('src') !== activeSrc) {
+          previewImg.setAttribute('src', activeSrc);
+        }
+        previewImg.hidden = false;
+        previewInitials.hidden = true;
+      } else {
+        previewImg.hidden = true;
+        previewImg.removeAttribute('src');
+        previewInitials.hidden = false;
+      }
+
+      if (stagedFile) {
+        photoMeta.textContent = 'Dipilih: ' + stagedFile.name + ' (' + formatFileSize(stagedFile.size) + ') — belum disimpan.';
+        pickText.textContent = 'Ganti Foto';
+        cancelPhotoBtn.textContent = 'Batal perubahan';
+        cancelPhotoBtn.hidden = false;
+        deletePhotoBtn.hidden = true;
+      } else if (removePhoto) {
+        photoMeta.textContent = 'Foto akan dihapus setelah Anda menekan Simpan.';
+        pickText.textContent = 'Unggah Foto';
+        cancelPhotoBtn.textContent = 'Batal hapus';
+        cancelPhotoBtn.hidden = false;
+        deletePhotoBtn.hidden = true;
+      } else if (savedPhotoUrl) {
+        photoMeta.textContent = 'Foto profil tersimpan aktif.';
+        pickText.textContent = 'Ganti Foto';
+        cancelPhotoBtn.hidden = true;
+        deletePhotoBtn.hidden = false;
+      } else {
+        photoMeta.textContent = 'Belum ada foto. Inisial nama akan ditampilkan.';
+        pickText.textContent = 'Unggah Foto';
+        cancelPhotoBtn.hidden = true;
+        deletePhotoBtn.hidden = true;
+      }
+    }
+
+    previewImg.addEventListener('error', function () {
+      previewImg.hidden = true;
+      previewImg.removeAttribute('src');
+      previewInitials.hidden = false;
+      if (!stagedFile && !removePhoto && savedPhotoUrl) {
+        photoMeta.textContent = 'Foto lama gagal dimuat. Menampilkan inisial.';
+      }
+    });
+
+    photoInput.addEventListener('change', function () {
+      setPhotoError('');
+      var file = photoInput.files && photoInput.files[0];
+      if (!file) return;
+      if (ALLOWED_IMAGE_TYPES.indexOf(file.type) === -1) {
+        photoInput.value = '';
+        setPhotoError('Format foto harus JPG, PNG, atau WebP.');
+        return;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        photoInput.value = '';
+        setPhotoError('Ukuran foto maksimal 2 MB.');
+        return;
+      }
+      revokePreviewUrl();
+      stagedFile = file;
+      removePhoto = false;
+      state.previewObjectUrl = URL.createObjectURL(file);
+      refreshPhotoPreview();
+    });
+
+    deletePhotoBtn.addEventListener('click', function () {
+      setPhotoError('');
+      revokePreviewUrl();
+      stagedFile = null;
+      photoInput.value = '';
+      removePhoto = true;
+      refreshPhotoPreview();
+    });
+
+    cancelPhotoBtn.addEventListener('click', function () {
+      setPhotoError('');
+      revokePreviewUrl();
+      stagedFile = null;
+      photoInput.value = '';
+      removePhoto = false;
+      refreshPhotoPreview();
+    });
+
+    nameInput.addEventListener('input', refreshPhotoPreview);
+    roleSelect.addEventListener('change', refreshPhotoPreview);
+    refreshPhotoPreview();
+
     var activeCheckbox = null;
     openFormDrawer(
       'Akun Staf',
       isEdit ? 'Edit Staf' : 'Tambah Staf Baru',
       'Simpan',
       function (container) {
+        container.appendChild(photoSection);
         addFieldGroup(container, 'Nama lengkap', nameInput);
         addFieldGroup(container, 'Username', usernameInput, isEdit ? 'Username tidak dapat diubah.' : '3–60 karakter (huruf, angka, titik, "-", "_").');
         addFieldGroup(container, 'Peran (Role)', roleSelect);
@@ -3506,22 +3728,24 @@
         }
       },
       async function () {
-        var res;
+        var fd = new FormData();
+        fd.append('name', nameInput.value.trim());
+        fd.append('role', roleSelect.value);
         if (isEdit) {
-          res = await window.RestoApi.post('/api/admin/staff/' + existing.id, {
-            name: nameInput.value.trim(),
-            role: roleSelect.value,
-            is_active: activeCheckbox.checked,
-          });
+          fd.append('is_active', activeCheckbox.checked ? '1' : '0');
+          if (removePhoto) fd.append('remove_photo', '1');
         } else {
-          res = await window.RestoApi.post('/api/admin/staff', {
-            name: nameInput.value.trim(),
-            username: usernameInput.value.trim(),
-            role: roleSelect.value,
-            password: pwInput.value,
-          });
+          fd.append('username', usernameInput.value.trim());
+          fd.append('password', pwInput.value);
         }
+        if (stagedFile) {
+          fd.append('photo', stagedFile);
+        }
+
+        var url = isEdit ? '/api/admin/staff/' + existing.id : '/api/admin/staff';
+        var res = await postFormData(url, fd, false);
         if (res.ok) {
+          revokePreviewUrl();
           showToast(isEdit ? 'Data staf diperbarui.' : 'Akun staf baru berhasil dibuat.');
           await fetchStaff(true, true);
         }

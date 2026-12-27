@@ -11,7 +11,7 @@ use PDO;
 final class MySqlUserRepository implements UserRepositoryInterface
 {
     private const TABLE = 'users';
-    private const SELECT_FIELDS = 'id, name, username, password_hash, role, is_active, created_at, updated_at';
+    private const SELECT_FIELDS = 'id, name, username, password_hash, role, is_active, photo_path, created_at, updated_at';
 
     public function __construct(
         private readonly Database $db,
@@ -69,6 +69,7 @@ final class MySqlUserRepository implements UserRepositoryInterface
             'password_hash' => (string) ($row['password_hash'] ?? ''),
             'role' => (string) ($row['role'] ?? ''),
             'is_active' => (bool) ($row['is_active'] ?? false),
+            'photo_path' => isset($row['photo_path']) && trim((string) $row['photo_path']) !== '' ? trim((string) $row['photo_path']) : null,
             'created_at' => isset($row['created_at']) ? Database::toIsoUtc((string) $row['created_at']) : null,
             'updated_at' => isset($row['updated_at']) ? Database::toIsoUtc((string) $row['updated_at']) : null,
         ]);
