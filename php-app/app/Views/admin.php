@@ -15,6 +15,12 @@ $safeRestaurant = Security::e($restaurantName ?? 'Dapur Pedas');
 $safeCsrf = Security::e($csrfToken ?? '');
 $safeUserName = Security::e((string) ($currentUser['name'] ?? 'Admin'));
 $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
+$rawNameParts = preg_split('/\s+/', trim((string) ($currentUser['name'] ?? 'Admin'))) ?: ['A'];
+$userInitials = '';
+foreach (array_slice($rawNameParts, 0, 2) as $part) {
+    $userInitials .= mb_strtoupper(mb_substr($part, 0, 1));
+}
+$safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
 ?>
 <!doctype html>
 <html lang="id">
@@ -28,7 +34,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet"
         href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Inter:wght@400;500;600;700&family=Roboto+Mono:wght@600&display=swap">
-    <link rel="stylesheet" href="/assets/css/admin.css">
+    <link rel="stylesheet" href="/assets/css/admin.css?v=<?= is_file(__DIR__ . '/../../public/assets/css/admin.css') ? (int) filemtime(__DIR__ . '/../../public/assets/css/admin.css') : 1 ?>">
     <link rel="stylesheet" href="/assets/css/pull-to-refresh.css">
     <link rel="stylesheet" href="/assets/css/toast.css">
 </head>
@@ -204,6 +210,15 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
             </div>
 
             <div class="topbar-actions">
+                <div id="dash-search-wrap" class="topbar-search">
+                    <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input type="search" id="dash-search" class="topbar-search-input"
+                        placeholder="Cari transaksi, customer, meja..." aria-label="Cari transaksi di dashboard">
+                </div>
+
                 <button type="button" id="bell-btn" class="header-icon-btn" aria-label="Buka notifikasi"
                     title="Notifikasi" aria-expanded="false" aria-controls="notif-popover">
                     <svg class="icon header-icon icon-bell" aria-hidden="true" viewBox="0 0 24 24">
@@ -227,6 +242,12 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
                     </svg>
                 </button>
+
+                <button type="button" id="topbar-profile-btn" class="topbar-avatar-btn"
+                    aria-label="Profil <?= $safeUserName ?> (<?= $safeUserRole ?>)"
+                    title="<?= $safeUserName ?> · <?= $safeUserRole ?>">
+                    <span><?= $safeInitials ?></span>
+                </button>
             </div>
         </header>
 
@@ -249,55 +270,201 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
                     <strong>Memuat ringkasan dashboard...</strong>
                 </div>
 
-                <div id="dash-content" class="stack-lg" hidden>
-                    <div class="stats-grid">
-                        <div class="stat-card stat-cyan">
-                            <span class="stat-label">Pendapatan hari ini</span>
-                            <strong id="kpi-revenue" class="stat-value stat-value-money">Rp 0</strong>
+                <div id="dash-content" class="dash-stack" hidden>
+                    <!-- Filter Periode & Rentang Tanggal -->
+                    <div class="dash-filter-bar">
+                        <div class="dash-period-pills" role="group" aria-label="Filter periode dashboard">
+                            <button type="button" class="dash-period-btn is-active" data-dash-period="daily">Hari</button>
+                            <button type="button" class="dash-period-btn" data-dash-period="weekly">Minggu</button>
+                            <button type="button" class="dash-period-btn" data-dash-period="monthly">Bulan</button>
+                            <button type="button" class="dash-period-btn" data-dash-period="yearly">Tahun</button>
+                            <button type="button" class="dash-period-btn" data-dash-period="custom">Kustom</button>
                         </div>
-                        <div class="stat-card stat-ok">
-                            <span class="stat-label">Transaksi lunas</span>
-                            <strong id="kpi-trx" class="stat-value">0</strong>
+                        <button type="button" id="dash-range-btn" class="dash-range-pill"
+                            aria-expanded="false" aria-controls="dash-custom-bar" title="Pilih rentang tanggal">
+                            <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+                                <line x1="16" y1="2" x2="16" y2="6"></line>
+                                <line x1="8" y1="2" x2="8" y2="6"></line>
+                                <line x1="3" y1="10" x2="21" y2="10"></line>
+                            </svg>
+                            <span id="dash-range-label">-</span>
+                        </button>
+                    </div>
+
+                    <form id="dash-custom-bar" class="dash-custom-bar" hidden novalidate>
+                        <div class="dash-custom-fields">
+                            <label class="dash-date-field">
+                                <span>Dari</span>
+                                <input type="date" id="dash-start-date" class="input-control" aria-label="Tanggal awal">
+                            </label>
+                            <label class="dash-date-field">
+                                <span>Sampai</span>
+                                <input type="date" id="dash-end-date" class="input-control" aria-label="Tanggal akhir">
+                            </label>
                         </div>
-                        <div class="stat-card stat-info">
-                            <span class="stat-label">Pesanan aktif</span>
-                            <strong id="kpi-active-orders" class="stat-value">0</strong>
+                        <div class="dash-custom-actions">
+                            <button type="submit" id="dash-apply-custom-btn" class="btn btn-primary btn-sm">Terapkan</button>
+                            <button type="button" id="dash-cancel-custom-btn" class="btn btn-secondary btn-sm">Tutup</button>
                         </div>
-                        <div class="stat-card stat-warn">
-                            <span class="stat-label">Belum dibayar</span>
-                            <strong id="kpi-unpaid" class="stat-value">0</strong>
-                        </div>
-                        <div class="stat-card stat-accent">
-                            <span class="stat-label">Meja aktif</span>
-                            <strong id="kpi-tables" class="stat-value">0 / 0</strong>
+                        <p id="dash-custom-error" class="dash-custom-error" role="alert" hidden></p>
+                    </form>
+
+                    <!-- 4 Kartu Statistik Utama -->
+                    <div class="dash-kpi-grid">
+                        <article class="dash-kpi dash-kpi-featured">
+                            <span class="dash-kpi-label">Pendapatan</span>
+                            <strong id="kpi-revenue" class="dash-kpi-value dash-kpi-money tabular-nums">Rp 0</strong>
+                            <span id="kpi-revenue-delta" class="dash-kpi-delta">-</span>
+                        </article>
+
+                        <article class="dash-kpi">
+                            <span class="dash-kpi-label">Transaksi</span>
+                            <strong id="kpi-trx" class="dash-kpi-value tabular-nums">0</strong>
+                            <span id="kpi-trx-delta" class="dash-kpi-delta">-</span>
+                        </article>
+
+                        <article class="dash-kpi">
+                            <span class="dash-kpi-label">Pesanan Aktif</span>
+                            <strong id="kpi-active-orders" class="dash-kpi-value tabular-nums">0</strong>
+                            <span id="kpi-active-orders-sub" class="dash-kpi-meta">Sedang diproses di dapur</span>
+                        </article>
+
+                        <article class="dash-kpi">
+                            <span class="dash-kpi-label">Belum Dibayar</span>
+                            <strong id="kpi-unpaid" class="dash-kpi-value tabular-nums">0</strong>
+                            <span id="kpi-unpaid-sub" class="dash-kpi-meta">Tagihan belum lunas</span>
+                        </article>
+                    </div>
+
+                    <!-- Grafik Tren Pendapatan (2/3) + Kalender & Meja Aktif (1/3) -->
+                    <div class="dash-mid-grid">
+                        <article class="panel-card dash-chart-card">
+                            <div class="dash-card-head">
+                                <div>
+                                    <h2 id="dash-chart-title" class="card-section-title">Tren Pendapatan</h2>
+                                    <span id="dash-chart-sub" class="dash-card-sub">Berdasarkan transaksi lunas</span>
+                                </div>
+                                <button type="button" id="dash-chart-expand-btn" class="dash-icon-circle"
+                                    aria-label="Buka laporan penjualan lengkap" title="Buka Laporan">
+                                    <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                        <path d="M7 17L17 7M8 7h9v9"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div id="dash-chart-area" class="dash-chart-area">
+                                <div id="dash-chart-wrap" class="dash-chart-wrap"></div>
+                                <div id="dash-chart-empty" class="empty-inline" hidden>Belum ada pendapatan tercatat pada periode ini.</div>
+                            </div>
+                        </article>
+
+                        <div class="dash-side-stack">
+                            <article class="panel-card dash-cal-card">
+                                <div class="dash-cal-head">
+                                    <button type="button" id="dash-cal-prev" class="dash-icon-circle"
+                                        aria-label="Bulan sebelumnya" title="Bulan sebelumnya">
+                                        <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                            <path d="M15 18l-6-6 6-6"></path>
+                                        </svg>
+                                    </button>
+                                    <strong id="dash-cal-title" class="dash-cal-title">-</strong>
+                                    <button type="button" id="dash-cal-next" class="dash-icon-circle"
+                                        aria-label="Bulan berikutnya" title="Bulan berikutnya">
+                                        <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                            <path d="M9 18l6-6-6-6"></path>
+                                        </svg>
+                                    </button>
+                                </div>
+                                <div class="dash-cal-weekdays" aria-hidden="true">
+                                    <span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span>Min</span>
+                                </div>
+                                <div id="dash-cal-grid" class="dash-cal-grid" role="grid" aria-label="Pilih tanggal dashboard"></div>
+                            </article>
+
+                            <article class="panel-card dash-table-ring-card">
+                                <div class="dash-ring-copy">
+                                    <h2 class="card-section-title">Meja Aktif</h2>
+                                    <strong id="kpi-tables" class="dash-ring-count tabular-nums">0 / 0</strong>
+                                    <span id="dash-tables-sub" class="dash-card-sub">Meja tersedia sedang digunakan</span>
+                                </div>
+                                <div class="dash-ring-wrap" aria-hidden="true">
+                                    <svg class="dash-ring-svg" viewBox="0 0 84 84">
+                                        <circle class="dash-ring-track" cx="42" cy="42" r="34"></circle>
+                                        <circle id="dash-table-ring-progress" class="dash-ring-progress" cx="42" cy="42" r="34"></circle>
+                                    </svg>
+                                    <span id="dash-table-ring-pct" class="dash-ring-pct tabular-nums">0%</span>
+                                </div>
+                            </article>
                         </div>
                     </div>
 
+                    <!-- Tabel Transaksi Terbaru -->
+                    <article class="panel-card dash-recent-card">
+                        <div class="dash-card-head">
+                            <div>
+                                <h2 class="card-section-title">Transaksi Terbaru</h2>
+                                <span id="dash-recent-sub" class="dash-card-sub">Transaksi lunas pada periode terpilih</span>
+                            </div>
+                            <div class="dash-head-actions">
+                                <button type="button" id="dash-recent-refresh-btn" class="dash-icon-circle"
+                                    aria-label="Muat ulang dashboard" title="Muat ulang">
+                                    <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                        <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5"></path>
+                                    </svg>
+                                </button>
+                                <button type="button" id="dash-recent-expand-btn" class="dash-icon-circle"
+                                    aria-label="Lihat semua transaksi di laporan" title="Lihat Laporan">
+                                    <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                        <path d="M7 17L17 7M8 7h9v9"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="dash-recent-empty" class="empty-inline" hidden>Belum ada transaksi lunas yang cocok pada periode ini.</div>
+                        <div id="dash-recent-wrap" class="table-wrap" hidden>
+                            <table class="data-table dash-recent-table">
+                                <thead>
+                                    <tr>
+                                        <th>ID Transaksi / Pesanan</th>
+                                        <th>Nama Customer</th>
+                                        <th>Meja</th>
+                                        <th>Waktu</th>
+                                        <th class="text-right">Total</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dash-recent-body"></tbody>
+                            </table>
+                        </div>
+                    </article>
+
+                    <!-- Komponen Lama yang Dipertahankan -->
                     <div class="two-col-grid">
                         <article class="panel-card">
                             <h2 class="card-section-title">Antrean Dapur Saat Ini</h2>
                             <div class="queue-mini-grid">
                                 <div class="mini-stat">
                                     <span>Menunggu</span>
-                                    <strong id="q-menunggu">0</strong>
+                                    <strong id="q-menunggu" class="tabular-nums">0</strong>
                                 </div>
                                 <div class="mini-stat">
                                     <span>Diterima</span>
-                                    <strong id="q-diterima">0</strong>
+                                    <strong id="q-diterima" class="tabular-nums">0</strong>
                                 </div>
                                 <div class="mini-stat">
                                     <span>Diproses</span>
-                                    <strong id="q-diproses">0</strong>
+                                    <strong id="q-diproses" class="tabular-nums">0</strong>
                                 </div>
                                 <div class="mini-stat">
                                     <span>Siap</span>
-                                    <strong id="q-siap">0</strong>
+                                    <strong id="q-siap" class="tabular-nums">0</strong>
                                 </div>
                             </div>
                         </article>
 
                         <article class="panel-card">
-                            <h2 class="card-section-title">Pembayaran Hari Ini per Metode</h2>
+                            <h2 id="dash-methods-title" class="card-section-title">Ringkasan Metode Pembayaran</h2>
                             <div id="dash-methods" class="bars-list"></div>
                         </article>
                     </div>
@@ -845,7 +1012,7 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Admin'));
     <script src="/assets/js/api-client.js" defer></script>
     <script src="/assets/js/pull-to-refresh.js" defer></script>
     <script src="/assets/js/toast.js" defer></script>
-    <script src="/assets/js/admin.js" defer></script>
+    <script src="/assets/js/admin.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/admin.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/admin.js') : 1 ?>" defer></script>
 </body>
 
 </html>

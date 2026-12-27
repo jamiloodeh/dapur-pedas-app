@@ -22,7 +22,12 @@ final class ReportController
     public function getDashboard(): never
     {
         $this->auth->requireRole([User::ROLE_ADMIN]);
-        $this->guard(fn (): array => $this->reports->getDashboard());
+        $period = isset($_GET['period']) && is_string($_GET['period']) ? $_GET['period'] : 'daily';
+        $date = isset($_GET['date']) && is_string($_GET['date']) ? $_GET['date'] : null;
+        $startDate = isset($_GET['start_date']) && is_string($_GET['start_date']) ? $_GET['start_date'] : null;
+        $endDate = isset($_GET['end_date']) && is_string($_GET['end_date']) ? $_GET['end_date'] : null;
+        $search = isset($_GET['search']) && is_string($_GET['search']) ? $_GET['search'] : '';
+        $this->guard(fn (): array => $this->reports->getDashboard(null, $period, $date, $startDate, $endDate, $search));
     }
 
     public function getSalesReport(): never

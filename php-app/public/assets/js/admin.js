@@ -32,6 +32,17 @@
   var state = {
     activeTab: 'dashboard',
     dashboard: null,
+    dashPeriod: 'daily',
+    dashDate: '',
+    dashStartDate: '',
+    dashEndDate: '',
+    dashSearch: '',
+    dashCalYear: 0,
+    dashCalMonth: 0,
+    dashCustomOpen: false,
+    dashCache: {},
+    dashSearchTimer: null,
+    dashRefreshBusy: false,
     reportPeriod: 'daily',
     reportData: null,
     catalog: { categories: [], menus: [], spice_levels: [], addons: [] },
@@ -64,6 +75,7 @@
     },
     inFlight: {
       dashboard: null,
+      dashboardKey: '',
       reports: null,
       reportPeriod: '',
       catalog: null,
@@ -98,6 +110,11 @@
   };
 
   var VIEW_SCOPES = ['menus', 'categories', 'spice', 'addons', 'tables', 'staff'];
+  var DASH_MONTHS_ID = [
+    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+  ];
+  var DASH_RING_CIRCUMFERENCE = 2 * Math.PI * 34;
 
   // Elements
   var bodyEl = document.body;
@@ -137,18 +154,54 @@
     notifications: document.getElementById('panel-notifications'),
   };
 
+  // Topbar Dashboard elements
+  var dashSearchWrapEl = document.getElementById('dash-search-wrap');
+  var dashSearchInput = document.getElementById('dash-search');
+  var topbarProfileBtn = document.getElementById('topbar-profile-btn');
+
   // Dashboard elements
   var dashLoadingEl = document.getElementById('dash-loading');
   var dashContentEl = document.getElementById('dash-content');
+  var dashPeriodBtns = Array.prototype.slice.call(document.querySelectorAll('[data-dash-period]'));
+  var dashRangeBtn = document.getElementById('dash-range-btn');
+  var dashRangeLabelEl = document.getElementById('dash-range-label');
+  var dashCustomBarEl = document.getElementById('dash-custom-bar');
+  var dashStartDateInput = document.getElementById('dash-start-date');
+  var dashEndDateInput = document.getElementById('dash-end-date');
+  var dashCancelCustomBtn = document.getElementById('dash-cancel-custom-btn');
+  var dashCustomErrorEl = document.getElementById('dash-custom-error');
   var kpiRevenueEl = document.getElementById('kpi-revenue');
+  var kpiRevenueDeltaEl = document.getElementById('kpi-revenue-delta');
   var kpiTrxEl = document.getElementById('kpi-trx');
+  var kpiTrxDeltaEl = document.getElementById('kpi-trx-delta');
   var kpiActiveOrdersEl = document.getElementById('kpi-active-orders');
+  var kpiActiveOrdersSubEl = document.getElementById('kpi-active-orders-sub');
   var kpiUnpaidEl = document.getElementById('kpi-unpaid');
+  var kpiUnpaidSubEl = document.getElementById('kpi-unpaid-sub');
+  var dashChartTitleEl = document.getElementById('dash-chart-title');
+  var dashChartSubEl = document.getElementById('dash-chart-sub');
+  var dashChartExpandBtn = document.getElementById('dash-chart-expand-btn');
+  var dashChartWrapEl = document.getElementById('dash-chart-wrap');
+  var dashChartEmptyEl = document.getElementById('dash-chart-empty');
+  var dashCalPrevBtn = document.getElementById('dash-cal-prev');
+  var dashCalNextBtn = document.getElementById('dash-cal-next');
+  var dashCalTitleEl = document.getElementById('dash-cal-title');
+  var dashCalGridEl = document.getElementById('dash-cal-grid');
   var kpiTablesEl = document.getElementById('kpi-tables');
+  var dashTablesSubEl = document.getElementById('dash-tables-sub');
+  var dashTableRingProgressEl = document.getElementById('dash-table-ring-progress');
+  var dashTableRingPctEl = document.getElementById('dash-table-ring-pct');
+  var dashRecentSubEl = document.getElementById('dash-recent-sub');
+  var dashRecentRefreshBtn = document.getElementById('dash-recent-refresh-btn');
+  var dashRecentExpandBtn = document.getElementById('dash-recent-expand-btn');
+  var dashRecentEmptyEl = document.getElementById('dash-recent-empty');
+  var dashRecentWrapEl = document.getElementById('dash-recent-wrap');
+  var dashRecentBodyEl = document.getElementById('dash-recent-body');
   var qMenungguEl = document.getElementById('q-menunggu');
   var qDiterimaEl = document.getElementById('q-diterima');
   var qDiprosesEl = document.getElementById('q-diproses');
   var qSiapEl = document.getElementById('q-siap');
+  var dashMethodsTitleEl = document.getElementById('dash-methods-title');
   var dashMethodsEl = document.getElementById('dash-methods');
   var dashNoteEl = document.getElementById('dash-note');
 
@@ -1046,6 +1099,9 @@
     });
 
     pageTitleEl.textContent = TAB_TITLES[tab];
+    if (dashSearchWrapEl) {
+      dashSearchWrapEl.hidden = tab !== 'dashboard';
+    }
     if (!options.skipHash) syncTabHash(tab);
     if (!options.skipFetch) loadActiveTabData(true, false);
   }
@@ -1299,10 +1355,96 @@
   }
 
   // ================= FETCH & RENDER: DASHBOARD =================
+  function parseIsoDateParts(isoDate) {
+    if (typeof isoDate !== 'string') return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+    if (!m) return null;
+    var year = Number(m[1]);
+    var month = Number(m[2]);
+    var day = Number(m[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    return { year: year, month: month, day: day };
+  }
+
+  function toIsoDate(year, monthIndex, day) {
+    var d = new Date(year, monthIndex, day);
+    var y = String(d.getFullYear());
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var dd = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + dd;
+  }
+
+  function buildDashboardParams() {
+    var params = new URLSearchParams();
+    var period = state.dashPeriod || 'daily';
+    params.set('period', period);
+    if (period === 'custom') {
+      if (state.dashStartDate) params.set('start_date', state.dashStartDate);
+      if (state.dashEndDate) params.set('end_date', state.dashEndDate);
+    } else if (state.dashDate) {
+      params.set('date', state.dashDate);
+    }
+    var trimmedSearch = (state.dashSearch || '').trim();
+    if (trimmedSearch !== '') {
+      params.set('search', trimmedSearch);
+    }
+    return params.toString();
+  }
+
+  function syncDashPeriodButtons() {
+    var activePeriod = state.dashPeriod || 'daily';
+    dashPeriodBtns.forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-dash-period') === activePeriod);
+    });
+  }
+
+  function setDashCustomError(msg) {
+    if (!dashCustomErrorEl) return;
+    if (msg) {
+      dashCustomErrorEl.textContent = msg;
+      dashCustomErrorEl.hidden = false;
+    } else {
+      dashCustomErrorEl.textContent = '';
+      dashCustomErrorEl.hidden = true;
+    }
+  }
+
+  function setDashCustomOpen(open) {
+    state.dashCustomOpen = Boolean(open);
+    if (dashCustomBarEl) dashCustomBarEl.hidden = !state.dashCustomOpen;
+    if (dashRangeBtn) dashRangeBtn.setAttribute('aria-expanded', state.dashCustomOpen ? 'true' : 'false');
+    if (state.dashCustomOpen) {
+      var range = (state.dashboard && state.dashboard.range) ? state.dashboard.range : {};
+      if (dashStartDateInput && !dashStartDateInput.value) {
+        dashStartDateInput.value = state.dashStartDate || range.start_date || state.dashDate || '';
+      }
+      if (dashEndDateInput && !dashEndDateInput.value) {
+        dashEndDateInput.value = state.dashEndDate || range.end_date || state.dashDate || '';
+      }
+      setDashCustomError('');
+    } else {
+      setDashCustomError('');
+    }
+  }
+
   function fetchDashboard(silent, force) {
-    if (!force && state.inFlight.dashboard) return state.inFlight.dashboard;
-    if (!force && state.hasLoadedDashboard && isCacheFresh('dashboard', TAB_FRESH_MS)) {
-      return Promise.resolve();
+    syncDashPeriodButtons();
+    var queryKey = buildDashboardParams();
+    var cached = state.dashCache[queryKey];
+
+    if (!force && cached && cached.data) {
+      state.dashboard = cached.data;
+      state.hasLoadedDashboard = true;
+      dashLoadingEl.hidden = true;
+      dashContentEl.hidden = false;
+      renderDashboard();
+      if ((Date.now() - cached.fetchedAt) < TAB_FRESH_MS) {
+        return Promise.resolve();
+      }
+    }
+
+    if (!force && state.inFlight.dashboard && state.inFlight.dashboardKey === queryKey) {
+      return state.inFlight.dashboard;
     }
 
     var seq = (state.reqSeq.dashboard += 1);
@@ -1314,19 +1456,52 @@
       setTopbarIndicator(1);
     }
 
+    if (dashRecentRefreshBtn && state.hasLoadedDashboard) {
+      dashRecentRefreshBtn.classList.add('is-spinning');
+    }
+
+    var url = '/api/admin/dashboard' + (queryKey ? '?' + queryKey : '');
     var p = (async function () {
       try {
-        var res = await window.RestoApi.get('/api/admin/dashboard');
+        var res = await window.RestoApi.get(url);
         if (seq !== state.reqSeq.dashboard) return;
         if (!res.ok) {
           if (!handleApiFailure(res, 'Gagal memuat dashboard.')) {
             dashLoadingEl.hidden = true;
+            if (state.dashPeriod === 'custom' && res.status === 422) {
+              setDashCustomOpen(true);
+              setDashCustomError(res.error || 'Rentang tanggal tidak valid.');
+            }
           }
           return;
         }
-        state.dashboard = res.data || {};
+        var data = res.data || {};
+        state.dashboard = data;
+        state.dashCache[queryKey] = { data: data, fetchedAt: Date.now() };
         state.hasLoadedDashboard = true;
         state.lastFetchedAt.dashboard = Date.now();
+
+        if (!state.dashCalYear || !state.dashCalMonth) {
+          var initParts = parseIsoDateParts(data.anchor_date || data.date || '');
+          if (initParts) {
+            state.dashCalYear = initParts.year;
+            state.dashCalMonth = initParts.month;
+          } else {
+            var nowObj = new Date();
+            state.dashCalYear = nowObj.getFullYear();
+            state.dashCalMonth = nowObj.getMonth() + 1;
+          }
+        }
+        if (data.range) {
+          if (state.dashPeriod === 'custom') {
+            if (dashStartDateInput) dashStartDateInput.value = data.range.start_date || state.dashStartDate;
+            if (dashEndDateInput) dashEndDateInput.value = data.range.end_date || state.dashEndDate;
+          } else if (dashStartDateInput && dashEndDateInput && !state.dashCustomOpen) {
+            dashStartDateInput.value = data.range.start_date || '';
+            dashEndDateInput.value = data.range.end_date || '';
+          }
+        }
+
         dashLoadingEl.hidden = true;
         dashContentEl.hidden = false;
         renderDashboard();
@@ -1338,32 +1513,432 @@
           showError('Gangguan jaringan saat memuat dashboard.');
         }
       } finally {
-        if (state.inFlight.dashboard === p) state.inFlight.dashboard = null;
+        if (state.inFlight.dashboard === p) {
+          state.inFlight.dashboard = null;
+          state.inFlight.dashboardKey = '';
+        }
+        if (dashRecentRefreshBtn) dashRecentRefreshBtn.classList.remove('is-spinning');
         if (!showFullLoading && silent) setTopbarIndicator(-1);
       }
     })();
 
     state.inFlight.dashboard = p;
+    state.inFlight.dashboardKey = queryKey;
     return p;
+  }
+
+  function renderComparisonEl(el, cmp) {
+    if (!el) return;
+    el.classList.remove('is-up', 'is-down', 'is-flat');
+    if (!cmp || typeof cmp !== 'object') {
+      el.textContent = '-';
+      el.classList.add('is-flat');
+      return;
+    }
+    var dir = cmp.direction === 'up' || cmp.direction === 'down' ? cmp.direction : 'flat';
+    if (cmp.available && cmp.pct_change !== null && cmp.pct_change !== undefined && Number.isFinite(Number(cmp.pct_change))) {
+      var pctNum = Number(cmp.pct_change);
+      var arrow = pctNum > 0 ? '↗ ' : (pctNum < 0 ? '↘ ' : '→ ');
+      var sign = pctNum > 0 ? '+' : '';
+      var pctText = sign + pctNum.toLocaleString('id-ID', { minimumFractionDigits: 0, maximumFractionDigits: 1 }) + '%';
+      el.textContent = arrow + pctText + (cmp.label ? ' ' + String(cmp.label) : '');
+      el.classList.add('is-' + dir);
+    } else {
+      el.textContent = cmp.label ? String(cmp.label) : 'Belum ada pembanding';
+      el.classList.add('is-flat');
+    }
+  }
+
+  function formatCompactRupiah(val) {
+    var num = Math.max(0, Number(val) || 0);
+    if (num >= 1000000000) {
+      var b = num / 1000000000;
+      return 'Rp ' + b.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' M';
+    }
+    if (num >= 1000000) {
+      var m = num / 1000000;
+      return 'Rp ' + m.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt';
+    }
+    if (num >= 1000) {
+      var k = num / 1000;
+      return 'Rp ' + Math.round(k).toLocaleString('id-ID') + ' rb';
+    }
+    return 'Rp ' + Math.round(num).toLocaleString('id-ID');
+  }
+
+  function niceChartMax(maxVal) {
+    if (maxVal <= 0) return 0;
+    var rough = maxVal / 4;
+    var mag = Math.pow(10, Math.floor(Math.log10(rough)));
+    var norm = rough / mag;
+    var niceStep;
+    if (norm <= 1) niceStep = 1 * mag;
+    else if (norm <= 2) niceStep = 2 * mag;
+    else if (norm <= 2.5) niceStep = 2.5 * mag;
+    else if (norm <= 5) niceStep = 5 * mag;
+    else niceStep = 10 * mag;
+    return Math.ceil(maxVal / niceStep) * niceStep;
+  }
+
+  function renderRevenueChart(trend, period, range) {
+    if (!dashChartWrapEl || !dashChartEmptyEl) return;
+    clearNode(dashChartWrapEl);
+
+    var periodLabels = {
+      daily: 'Harian',
+      weekly: 'Mingguan',
+      monthly: 'Bulanan',
+      yearly: 'Tahunan',
+      custom: 'Kustom',
+    };
+    if (dashChartTitleEl) {
+      dashChartTitleEl.textContent = 'Tren Pendapatan · ' + (periodLabels[period] || 'Harian');
+    }
+    if (dashChartSubEl) {
+      dashChartSubEl.textContent = range && range.label
+        ? 'Transaksi lunas (' + String(range.label) + ')'
+        : 'Berdasarkan transaksi lunas';
+    }
+
+    var points = Array.isArray(trend) ? trend : [];
+    var maxRev = 0;
+    var peakIdx = -1;
+    for (var i = 0; i < points.length; i++) {
+      var rev = Math.max(0, Number(points[i].revenue_int || 0));
+      if (rev > maxRev) {
+        maxRev = rev;
+        peakIdx = i;
+      }
+    }
+
+    if (points.length === 0 || maxRev <= 0) {
+      dashChartWrapEl.hidden = true;
+      dashChartEmptyEl.hidden = false;
+      return;
+    }
+
+    dashChartWrapEl.hidden = false;
+    dashChartEmptyEl.hidden = true;
+
+    var chartMax = niceChartMax(maxRev);
+    var tooltipEl = createEl('div', 'dash-chart-tooltip');
+    tooltipEl.hidden = true;
+    var tipLabelEl = createEl('span', 'dash-chart-tooltip-label');
+    var tipValEl = createEl('span', 'dash-chart-tooltip-val');
+    var tipMetaEl = createEl('span', 'dash-chart-tooltip-meta');
+    tooltipEl.appendChild(tipLabelEl);
+    tooltipEl.appendChild(tipValEl);
+    tooltipEl.appendChild(tipMetaEl);
+    dashChartWrapEl.appendChild(tooltipEl);
+
+    var layoutEl = createEl('div', 'dash-chart-layout');
+    var yAxisEl = createEl('div', 'dash-chart-yaxis');
+    yAxisEl.setAttribute('aria-hidden', 'true');
+    for (var t = 4; t >= 0; t--) {
+      var tickVal = (chartMax / 4) * t;
+      yAxisEl.appendChild(createEl('span', '', formatCompactRupiah(tickVal)));
+    }
+    layoutEl.appendChild(yAxisEl);
+
+    var plotEl = createEl('div', 'dash-chart-plot');
+    var gridlinesEl = createEl('div', 'dash-chart-gridlines');
+    gridlinesEl.setAttribute('aria-hidden', 'true');
+    for (var g = 0; g < 5; g++) {
+      gridlinesEl.appendChild(createEl('div', 'dash-chart-gridline'));
+    }
+    plotEl.appendChild(gridlinesEl);
+
+    var barsEl = createEl('div', 'dash-chart-bars');
+    var barButtons = [];
+
+    function showTooltipFor(idx) {
+      var pt = points[idx];
+      if (!pt) return;
+      tipLabelEl.textContent = String(pt.range_label || pt.label || '-');
+      tipValEl.textContent = formatRupiah(pt.revenue_int || 0);
+      tipMetaEl.textContent = String(Number(pt.transactions || 0)) + ' transaksi lunas';
+      tooltipEl.hidden = false;
+      barButtons.forEach(function (b, bIdx) {
+        b.classList.toggle('is-active', bIdx === idx);
+      });
+    }
+
+    function hideTooltip() {
+      tooltipEl.hidden = true;
+      barButtons.forEach(function (b) {
+        b.classList.remove('is-active');
+      });
+    }
+
+    points.forEach(function (pt, idx) {
+      var revVal = Math.max(0, Number(pt.revenue_int || 0));
+      var pctHeight = chartMax > 0 ? Math.round((revVal / chartMax) * 1000) / 10 : 0;
+      if (revVal > 0 && pctHeight < 4) pctHeight = 4;
+
+      var colBtn = createEl('button', 'dash-bar-col' + (idx === peakIdx ? ' is-peak' : ''));
+      colBtn.type = 'button';
+      colBtn.setAttribute(
+        'aria-label',
+        String(pt.range_label || pt.label || '-') + ': ' + formatRupiah(revVal) + ' (' + String(Number(pt.transactions || 0)) + ' transaksi)'
+      );
+
+      var trackEl = createEl('span', 'dash-bar-track');
+      var fillEl = createEl('span', 'dash-bar-fill' + (revVal <= 0 ? ' is-zero' : ''));
+      fillEl.style.height = (revVal <= 0 ? 2 : pctHeight) + '%';
+      trackEl.appendChild(fillEl);
+
+      var labelEl = createEl('span', 'dash-bar-label', String(pt.label || ''));
+      colBtn.appendChild(trackEl);
+      colBtn.appendChild(labelEl);
+
+      colBtn.addEventListener('mouseenter', function () { showTooltipFor(idx); });
+      colBtn.addEventListener('focus', function () { showTooltipFor(idx); });
+      colBtn.addEventListener('click', function () {
+        if (colBtn.classList.contains('is-active') && !tooltipEl.hidden) {
+          hideTooltip();
+        } else {
+          showTooltipFor(idx);
+        }
+      });
+      colBtn.addEventListener('mouseleave', hideTooltip);
+      colBtn.addEventListener('blur', hideTooltip);
+
+      barButtons.push(colBtn);
+      barsEl.appendChild(colBtn);
+    });
+
+    plotEl.appendChild(barsEl);
+    layoutEl.appendChild(plotEl);
+    dashChartWrapEl.appendChild(layoutEl);
+  }
+
+  function renderCalendar(d) {
+    if (!dashCalTitleEl || !dashCalGridEl) return;
+    var data = d || state.dashboard || {};
+    var todayIso = String(data.date || '');
+    var anchorIso = String(data.anchor_date || todayIso);
+    var range = data.range || {};
+    var rangeStart = String(range.start_date || '');
+    var rangeEnd = String(range.end_date || '');
+    var showRangeHighlight = rangeStart !== '' && rangeEnd !== '' && rangeStart !== rangeEnd;
+
+    if (!state.dashCalYear || !state.dashCalMonth) {
+      var parts = parseIsoDateParts(anchorIso || todayIso);
+      if (parts) {
+        state.dashCalYear = parts.year;
+        state.dashCalMonth = parts.month;
+      } else {
+        var nowObj = new Date();
+        state.dashCalYear = nowObj.getFullYear();
+        state.dashCalMonth = nowObj.getMonth() + 1;
+      }
+    }
+
+    var year = state.dashCalYear;
+    var monthIndex = state.dashCalMonth - 1;
+    dashCalTitleEl.textContent = (DASH_MONTHS_ID[monthIndex] || '') + ' ' + String(year);
+
+    var firstDay = new Date(year, monthIndex, 1);
+    var startWeekday = (firstDay.getDay() + 6) % 7; // Senin = 0 .. Minggu = 6
+    var daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+    var totalCells = Math.ceil((startWeekday + daysInMonth) / 7) * 7;
+
+    clearNode(dashCalGridEl);
+    for (var i = 0; i < totalCells; i++) {
+      var dayOffset = i - startWeekday + 1;
+      var cellDate = new Date(year, monthIndex, dayOffset);
+      var iso = toIsoDate(cellDate.getFullYear(), cellDate.getMonth(), cellDate.getDate());
+      var isOutside = cellDate.getMonth() !== monthIndex;
+      var isSelected = iso === anchorIso && !showRangeHighlight;
+      var isInRange = showRangeHighlight && iso >= rangeStart && iso <= rangeEnd;
+      var isRangeEdge = showRangeHighlight && (iso === rangeStart || iso === rangeEnd);
+      var isToday = iso === todayIso;
+
+      var cls = 'dash-cal-day';
+      if (isOutside) cls += ' is-outside';
+      if (isToday) cls += ' is-today';
+      if (isInRange) cls += ' is-in-range';
+      if (isSelected || isRangeEdge) cls += ' is-selected';
+
+      var btn = createEl('button', cls, String(cellDate.getDate()));
+      btn.type = 'button';
+      btn.setAttribute('aria-label', String(cellDate.getDate()) + ' ' + (DASH_MONTHS_ID[cellDate.getMonth()] || '') + ' ' + String(cellDate.getFullYear()));
+      if (isSelected || isRangeEdge) btn.setAttribute('aria-pressed', 'true');
+
+      (function (pickedIso, pickedYear, pickedMonth) {
+        btn.addEventListener('click', function () {
+          state.dashDate = pickedIso;
+          state.dashCalYear = pickedYear;
+          state.dashCalMonth = pickedMonth;
+          if (state.dashPeriod === 'custom') {
+            state.dashPeriod = 'daily';
+            state.dashStartDate = '';
+            state.dashEndDate = '';
+            setDashCustomOpen(false);
+          }
+          fetchDashboard(true, true);
+        });
+      })(iso, cellDate.getFullYear(), cellDate.getMonth() + 1);
+
+      dashCalGridEl.appendChild(btn);
+    }
+  }
+
+  function renderTableRing(kpi) {
+    var active = Math.max(0, Number(kpi.active_tables || 0));
+    var available = kpi.available_tables !== undefined
+      ? Math.max(0, Number(kpi.available_tables || 0))
+      : Math.max(0, Number(kpi.total_tables || 0));
+    var total = Math.max(0, Number(kpi.total_tables || 0));
+    var pct = kpi.active_tables_pct !== undefined
+      ? Number(kpi.active_tables_pct || 0)
+      : (available > 0 ? Math.round((active / available) * 100) : 0);
+    pct = Math.max(0, Math.min(100, Math.round(pct)));
+
+    if (kpiTablesEl) {
+      kpiTablesEl.textContent = String(active) + ' / ' + String(available);
+    }
+    if (dashTablesSubEl) {
+      var inactiveCount = Math.max(0, total - available);
+      if (available === 0) {
+        dashTablesSubEl.textContent = 'Belum ada meja tersedia aktif';
+      } else if (inactiveCount > 0) {
+        dashTablesSubEl.textContent = String(inactiveCount) + ' meja nonaktif dikecualikan';
+      } else {
+        dashTablesSubEl.textContent = 'Meja tersedia sedang digunakan';
+      }
+    }
+    if (dashTableRingProgressEl) {
+      var offset = DASH_RING_CIRCUMFERENCE * (1 - pct / 100);
+      dashTableRingProgressEl.style.strokeDasharray = DASH_RING_CIRCUMFERENCE.toFixed(2);
+      dashTableRingProgressEl.style.strokeDashoffset = offset.toFixed(2);
+    }
+    if (dashTableRingPctEl) {
+      dashTableRingPctEl.textContent = String(pct) + '%';
+    }
+  }
+
+  function renderRecentTransactions(rows, totalMatching) {
+    if (!dashRecentBodyEl || !dashRecentWrapEl || !dashRecentEmptyEl) return;
+    clearNode(dashRecentBodyEl);
+    var list = Array.isArray(rows) ? rows : [];
+    var totalCount = Math.max(list.length, Number(totalMatching || 0));
+    var searchVal = (state.dashSearch || '').trim();
+
+    if (dashRecentSubEl) {
+      if (list.length === 0) {
+        dashRecentSubEl.textContent = searchVal
+          ? 'Tidak ada hasil untuk "' + searchVal + '"'
+          : 'Belum ada transaksi lunas pada periode terpilih';
+      } else if (searchVal) {
+        dashRecentSubEl.textContent = 'Menampilkan ' + list.length + ' dari ' + totalCount + ' hasil untuk "' + searchVal + '"';
+      } else {
+        dashRecentSubEl.textContent = 'Menampilkan ' + list.length + ' dari ' + totalCount + ' transaksi lunas terbaru';
+      }
+    }
+
+    if (list.length === 0) {
+      dashRecentWrapEl.hidden = true;
+      dashRecentEmptyEl.hidden = false;
+      dashRecentEmptyEl.textContent = searchVal
+        ? 'Tidak ada transaksi lunas yang cocok dengan pencarian "' + searchVal + '".'
+        : 'Belum ada transaksi lunas yang tercatat pada periode ini.';
+      return;
+    }
+
+    dashRecentEmptyEl.hidden = true;
+    dashRecentWrapEl.hidden = false;
+
+    list.forEach(function (tx) {
+      var tr = createEl('tr');
+
+      var idTd = createEl('td');
+      var idWrap = createEl('div', 'dash-trx-id');
+      var primaryCode = tx.trx_no ? String(tx.trx_no) : (tx.order_no ? String(tx.order_no) : '#' + String(tx.payment_id || '-'));
+      idWrap.appendChild(createEl('span', 'dash-trx-code', primaryCode));
+      if (tx.trx_no && tx.order_no && String(tx.order_no) !== String(tx.trx_no)) {
+        idWrap.appendChild(createEl('span', 'dash-trx-order', String(tx.order_no)));
+      }
+      idTd.appendChild(idWrap);
+      tr.appendChild(idTd);
+
+      var custTd = createEl('td');
+      if (tx.customer_name) {
+        custTd.textContent = String(tx.customer_name);
+      } else {
+        custTd.className = 'dash-cell-muted';
+        custTd.textContent = 'Tanpa nama';
+      }
+      tr.appendChild(custTd);
+
+      var tableTd = createEl('td');
+      tableTd.appendChild(createEl('span', 'dash-table-pill', tx.table_code ? String(tx.table_code) : '-'));
+      tr.appendChild(tableTd);
+
+      var timeTd = createEl('td', 'dash-cell-time', formatDateTime(tx.confirmed_at));
+      tr.appendChild(timeTd);
+
+      var totalTd = createEl('td', 'text-right dash-cell-money tabular-nums', formatRupiah(tx.total_int || 0));
+      tr.appendChild(totalTd);
+
+      var statusTd = createEl('td');
+      statusTd.appendChild(createEl('span', 'dash-status-pill', tx.payment_status ? String(tx.payment_status) : 'Lunas'));
+      tr.appendChild(statusTd);
+
+      dashRecentBodyEl.appendChild(tr);
+    });
   }
 
   function renderDashboard() {
     var d = state.dashboard || {};
     var kpi = d.kpi || {};
     var q = d.queue || {};
+    var range = d.range || {};
+    var period = String(d.period || state.dashPeriod || 'daily');
 
-    kpiRevenueEl.textContent = formatRupiah(kpi.today_revenue_int || 0);
-    kpiTrxEl.textContent = String(Number(kpi.today_transactions || 0));
-    kpiActiveOrdersEl.textContent = String(Number(kpi.active_orders || 0));
-    kpiUnpaidEl.textContent = String(Number(kpi.unpaid_orders || 0));
-    kpiTablesEl.textContent = String(Number(kpi.active_tables || 0)) + ' / ' + String(Number(kpi.total_tables || 0));
+    syncDashPeriodButtons();
+
+    if (dashRangeLabelEl) {
+      dashRangeLabelEl.textContent = range.label ? String(range.label) : '-';
+    }
+
+    var revVal = kpi.revenue_int !== undefined ? kpi.revenue_int : (kpi.today_revenue_int || 0);
+    var trxVal = kpi.transactions !== undefined ? kpi.transactions : (kpi.today_transactions || 0);
+
+    kpiRevenueEl.textContent = formatRupiah(revVal);
+    renderComparisonEl(kpiRevenueDeltaEl, kpi.revenue_comparison);
+
+    kpiTrxEl.textContent = Number(trxVal || 0).toLocaleString('id-ID');
+    renderComparisonEl(kpiTrxDeltaEl, kpi.transactions_comparison);
+
+    kpiActiveOrdersEl.textContent = Number(kpi.active_orders || 0).toLocaleString('id-ID');
+    if (kpiActiveOrdersSubEl) {
+      var activeTotal = Number(kpi.active_orders || 0);
+      kpiActiveOrdersSubEl.textContent = activeTotal > 0 ? 'Sedang diproses di dapur' : 'Tidak ada antrean aktif';
+    }
+
+    kpiUnpaidEl.textContent = Number(kpi.unpaid_orders || 0).toLocaleString('id-ID');
+    if (kpiUnpaidSubEl) {
+      var unpaidTotal = Number(kpi.unpaid_orders || 0);
+      kpiUnpaidSubEl.textContent = unpaidTotal > 0 ? 'Tagihan non-batal belum lunas' : 'Semua tagihan sudah lunas';
+    }
+
+    renderRevenueChart(d.trend || [], period, range);
+    renderCalendar(d);
+    renderTableRing(kpi);
+    renderRecentTransactions(d.recent_transactions || [], d.recent_transactions_total || 0);
 
     qMenungguEl.textContent = String(Number(q.menunggu || 0));
     qDiterimaEl.textContent = String(Number(q.diterima || 0));
     qDiprosesEl.textContent = String(Number(q.diproses || 0));
     qSiapEl.textContent = String(Number(q.siap || 0));
 
-    renderMethodBars(dashMethodsEl, d.payment_methods_today || {});
+    if (dashMethodsTitleEl) {
+      dashMethodsTitleEl.textContent = range.label
+        ? 'Ringkasan Metode Pembayaran · ' + String(range.label)
+        : 'Ringkasan Metode Pembayaran';
+    }
+    renderMethodBars(dashMethodsEl, d.payment_methods || d.payment_methods_today || {});
 
     if (d.schema_limitation_note) {
       dashNoteEl.textContent = String(d.schema_limitation_note);
@@ -3250,6 +3825,142 @@
     applyTheme(bodyEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
   });
 
+  if (topbarProfileBtn) {
+    topbarProfileBtn.addEventListener('click', function () {
+      switchTab('settings');
+    });
+  }
+
+  // Dashboard bindings
+  if (dashSearchInput) {
+    dashSearchInput.addEventListener('input', function () {
+      state.dashSearch = dashSearchInput.value || '';
+      if (state.dashSearchTimer) clearTimeout(state.dashSearchTimer);
+      state.dashSearchTimer = setTimeout(function () {
+        if (state.activeTab === 'dashboard') {
+          fetchDashboard(true, true);
+        }
+      }, 250);
+    });
+  }
+
+  dashPeriodBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-dash-period') || 'daily';
+      if (target === 'custom') {
+        state.dashPeriod = 'custom';
+        syncDashPeriodButtons();
+        setDashCustomOpen(true);
+        return;
+      }
+      state.dashPeriod = target;
+      state.dashStartDate = '';
+      state.dashEndDate = '';
+      setDashCustomOpen(false);
+      fetchDashboard(true, false);
+    });
+  });
+
+  if (dashRangeBtn) {
+    dashRangeBtn.addEventListener('click', function () {
+      setDashCustomOpen(!state.dashCustomOpen);
+    });
+  }
+
+  if (dashCancelCustomBtn) {
+    dashCancelCustomBtn.addEventListener('click', function () {
+      setDashCustomOpen(false);
+      if (state.dashPeriod === 'custom' && state.dashboard && state.dashboard.period && state.dashboard.period !== 'custom') {
+        state.dashPeriod = String(state.dashboard.period);
+        syncDashPeriodButtons();
+      }
+    });
+  }
+
+  if (dashCustomBarEl) {
+    dashCustomBarEl.addEventListener('submit', function (event) {
+      event.preventDefault();
+      var startVal = dashStartDateInput ? dashStartDateInput.value.trim() : '';
+      var endVal = dashEndDateInput ? dashEndDateInput.value.trim() : '';
+      if (!parseIsoDateParts(startVal) || !parseIsoDateParts(endVal)) {
+        setDashCustomError('Pilih tanggal awal dan tanggal akhir yang valid.');
+        return;
+      }
+      if (startVal > endVal) {
+        setDashCustomError('Tanggal awal tidak boleh melebihi tanggal akhir.');
+        return;
+      }
+      var sMs = Date.parse(startVal + 'T00:00:00Z');
+      var eMs = Date.parse(endVal + 'T00:00:00Z');
+      var diffDays = Math.floor((eMs - sMs) / 86400000) + 1;
+      if (diffDays > 366) {
+        setDashCustomError('Rentang tanggal khusus maksimal 366 hari.');
+        return;
+      }
+      setDashCustomError('');
+      state.dashPeriod = 'custom';
+      state.dashStartDate = startVal;
+      state.dashEndDate = endVal;
+      var endParts = parseIsoDateParts(endVal);
+      if (endParts) {
+        state.dashCalYear = endParts.year;
+        state.dashCalMonth = endParts.month;
+      }
+      setDashCustomOpen(false);
+      fetchDashboard(true, true);
+    });
+  }
+
+  if (dashCalPrevBtn) {
+    dashCalPrevBtn.addEventListener('click', function () {
+      if (!state.dashCalYear || !state.dashCalMonth) {
+        var nowObj = new Date();
+        state.dashCalYear = nowObj.getFullYear();
+        state.dashCalMonth = nowObj.getMonth() + 1;
+      }
+      state.dashCalMonth -= 1;
+      if (state.dashCalMonth < 1) {
+        state.dashCalMonth = 12;
+        state.dashCalYear -= 1;
+      }
+      renderCalendar(state.dashboard);
+    });
+  }
+
+  if (dashCalNextBtn) {
+    dashCalNextBtn.addEventListener('click', function () {
+      if (!state.dashCalYear || !state.dashCalMonth) {
+        var nowObj = new Date();
+        state.dashCalYear = nowObj.getFullYear();
+        state.dashCalMonth = nowObj.getMonth() + 1;
+      }
+      state.dashCalMonth += 1;
+      if (state.dashCalMonth > 12) {
+        state.dashCalMonth = 1;
+        state.dashCalYear += 1;
+      }
+      renderCalendar(state.dashboard);
+    });
+  }
+
+  if (dashRecentRefreshBtn) {
+    dashRecentRefreshBtn.addEventListener('click', function () {
+      fetchDashboard(true, true);
+    });
+  }
+
+  if (dashChartExpandBtn) {
+    dashChartExpandBtn.addEventListener('click', function () {
+      switchTab('reports');
+    });
+  }
+
+  if (dashRecentExpandBtn) {
+    dashRecentExpandBtn.addEventListener('click', function () {
+      switchTab('reports');
+    });
+  }
+
   logoutBtn.addEventListener('click', handleLogout);
   markAllReadBtn.addEventListener('click', markAllNotificationsRead);
 
@@ -3342,7 +4053,14 @@
         return;
       }
       if (res.data && res.data.name) {
-        sidebarUserNameEl.textContent = String(res.data.name);
+        var updatedName = String(res.data.name);
+        sidebarUserNameEl.textContent = updatedName;
+        if (topbarProfileBtn) {
+          var parts = updatedName.trim().split(/\s+/).slice(0, 2);
+          var initials = parts.map(function (pt) { return pt.charAt(0).toUpperCase(); }).join('') || 'A';
+          var spanEl = topbarProfileBtn.querySelector('span');
+          if (spanEl) spanEl.textContent = initials;
+        }
       }
       showToast('Profil Anda berhasil diperbarui.');
     } catch (_err) {
