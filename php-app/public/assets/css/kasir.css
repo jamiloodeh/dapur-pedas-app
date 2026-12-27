@@ -851,6 +851,68 @@ body.cashier-app {
   overflow-wrap: anywhere;
 }
 
+.bill-card.is-status-baru {
+  background: linear-gradient(180deg, #FFF5DC 0%, #FFFFFF 36%);
+}
+
+.cashier-app[data-theme="dark"] .bill-card.is-status-baru {
+  background: linear-gradient(180deg, #8F6000 0%, #5B4010 20%, #2B262B 44%, #181A24 72%, #151720 100%);
+}
+
+.bill-card.is-status-dimasak {
+  background: linear-gradient(180deg, #E2F8FB 0%, #FFFFFF 36%);
+}
+
+.cashier-app[data-theme="dark"] .bill-card.is-status-dimasak {
+  background: linear-gradient(180deg, #0D6E7D 0%, #0E4D5A 22%, #17272E 46%, #161923 76%, #141720 100%);
+}
+
+.bill-card.is-status-siap {
+  background: linear-gradient(180deg, #E2F8EA 0%, #FFFFFF 36%);
+}
+
+.cashier-app[data-theme="dark"] .bill-card.is-status-siap {
+  background: linear-gradient(180deg, #11703B 0%, #0F5330 22%, #182927 46%, #161923 76%, #141720 100%);
+}
+
+.bill-card.is-status-diantar {
+  background: linear-gradient(180deg, #E8F0FF 0%, #FFFFFF 36%);
+}
+
+.cashier-app[data-theme="dark"] .bill-card.is-status-diantar {
+  background: linear-gradient(180deg, #214585 0%, #1C3564 22%, #1B2435 46%, #161923 76%, #141720 100%);
+}
+
+.order-card-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.order-card-summary-row strong {
+  color: var(--ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-readonly-note {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mute);
+  text-align: center;
+}
+
+.card-stage-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
 .pill-row {
   display: flex;
   flex-wrap: wrap;
@@ -1832,6 +1894,7 @@ body.cashier-app {
   }
 
   body.cashier-app.sidebar-collapsed #nav-bills-badge,
+  body.cashier-app.sidebar-collapsed #nav-orders-badge,
   body.cashier-app.sidebar-collapsed #nav-notif-badge {
     position: absolute;
     top: 4px;

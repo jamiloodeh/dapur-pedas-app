@@ -253,7 +253,10 @@ return static function (string $method, string $path, array $appConfig): never {
         $kitchenController->markNotificationRead((int) $m[1]);
     }
 
-    // ---- Kasir (Tagihan, Pembayaran Manual, Struk, Riwayat Transaksi, Notifikasi) ----
+    // ---- Kasir (Status Pesanan, Tagihan, Pembayaran Manual, Struk, Riwayat Transaksi, Notifikasi) ----
+    if ($method === 'GET' && $normalizedPath === '/api/cashier/orders') {
+        $cashierController->listOrders();
+    }
     if ($method === 'GET' && $normalizedPath === '/api/cashier/bills') {
         $cashierController->listBills();
     }

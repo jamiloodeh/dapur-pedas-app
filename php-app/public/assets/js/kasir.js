@@ -3,9 +3,12 @@
 
   var TAB_TITLES = {
     bills: 'Tagihan Belum Dibayar',
+    orders: 'Status Pesanan',
     transactions: 'Riwayat Transaksi',
     notifications: 'Notifikasi Kasir',
   };
+
+  var POLL_INTERVAL_MS = 10000;
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var ICONS = {
@@ -18,18 +21,33 @@
   var state = {
     activeTab: 'bills',
     billsSearch: '',
+    ordersSearch: '',
+    ordersStatusFilter: '',
     trxSearch: '',
     trxMethodFilter: '',
     billsSummary: { belum_count: 0, lunas_count: 0 },
+    ordersSummary: {
+      total_count: 0,
+      active_count: 0,
+      baru_count: 0,
+      dimasak_count: 0,
+      siap_count: 0,
+      diantar_count: 0,
+      dibatalkan_count: 0,
+      unpaid_count: 0,
+      paid_count: 0,
+    },
     bills: [],
+    orders: [],
     transactions: [],
     notifications: [],
     hasLoadedBills: false,
+    hasLoadedOrders: false,
     hasLoadedTrx: false,
     hasLoadedNotifs: false,
     lastFetchedAt: {},
-    reqSeq: { bills: 0, transactions: 0, notifications: 0 },
-    inFlight: { bills: null, transactions: null, notifications: null },
+    reqSeq: { bills: 0, orders: 0, transactions: 0, notifications: 0 },
+    inFlight: { bills: null, orders: null, transactions: null, notifications: null },
     bgFetchCount: 0,
     inFlightOrders: new Set(),
     inFlightNotifs: new Set(),
@@ -37,6 +55,7 @@
     isRefreshing: false,
     isLoggingOut: false,
     toastTimer: null,
+    pollTimer: null,
     lastUpdatedText: '',
     redirecting: false,
     selectedBill: null,
@@ -66,11 +85,13 @@
   var logoutLabelEl = document.getElementById('logout-label');
 
   var navBillsBadge = document.getElementById('nav-bills-badge');
+  var navOrdersBadge = document.getElementById('nav-orders-badge');
   var navNotifBadge = document.getElementById('nav-notif-badge');
   var headerNotifBadge = document.getElementById('header-notif-badge');
 
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-tab]'));
   var panelBills = document.getElementById('panel-bills');
+  var panelOrders = document.getElementById('panel-orders');
   var panelTransactions = document.getElementById('panel-transactions');
   var panelNotifs = document.getElementById('panel-notifications');
 
@@ -80,12 +101,26 @@
   var statQrisEl = document.getElementById('stat-qris');
   var statEdcEl = document.getElementById('stat-edc');
 
+  var statOrdBaruEl = document.getElementById('stat-ord-baru');
+  var statOrdDimasakEl = document.getElementById('stat-ord-dimasak');
+  var statOrdSiapEl = document.getElementById('stat-ord-siap');
+  var statOrdDiantarEl = document.getElementById('stat-ord-diantar');
+  var statOrdUnpaidEl = document.getElementById('stat-ord-unpaid');
+
   var billsSearchInput = document.getElementById('bills-search');
   var billsLoadingEl = document.getElementById('bills-loading');
   var billsEmptyEl = document.getElementById('bills-empty');
   var billsEmptyTitleEl = document.getElementById('bills-empty-title');
   var billsEmptyDescEl = document.getElementById('bills-empty-desc');
   var billsGridEl = document.getElementById('bills-grid');
+
+  var ordersSearchInput = document.getElementById('orders-search');
+  var orderStatusFilterBtns = Array.prototype.slice.call(document.querySelectorAll('[data-order-status-filter]'));
+  var ordersLoadingEl = document.getElementById('orders-loading');
+  var ordersEmptyEl = document.getElementById('orders-empty');
+  var ordersEmptyTitleEl = document.getElementById('orders-empty-title');
+  var ordersEmptyDescEl = document.getElementById('orders-empty-desc');
+  var ordersGridEl = document.getElementById('orders-grid');
 
   var trxSearchInput = document.getElementById('trx-search');
   var methodFilterBtns = Array.prototype.slice.call(document.querySelectorAll('[data-method-filter]'));
@@ -496,6 +531,7 @@
     });
 
     panelBills.hidden = tab !== 'bills';
+    if (panelOrders) panelOrders.hidden = tab !== 'orders';
     panelTransactions.hidden = tab !== 'transactions';
     panelNotifs.hidden = tab !== 'notifications';
     if (pageTitleEl) pageTitleEl.textContent = TAB_TITLES[tab];
@@ -504,6 +540,8 @@
     if (!options.skipFetch) {
       if (tab === 'bills') {
         fetchBills(true, false);
+      } else if (tab === 'orders') {
+        fetchOrders(true, false);
       } else if (tab === 'transactions') {
         fetchTransactions(true, false);
       } else if (tab === 'notifications') {
@@ -563,6 +601,63 @@
     })();
 
     state.inFlight.bills = p;
+    return p;
+  }
+
+  function fetchOrders(silent, force) {
+    if (!window.RestoApi) return Promise.resolve();
+    if (!force && state.inFlight.orders) return state.inFlight.orders;
+    if (!force && state.hasLoadedOrders && isCacheFresh('orders', TAB_FRESH_MS)) {
+      return Promise.resolve();
+    }
+
+    var seq = (state.reqSeq.orders += 1);
+    var showFullLoading = !state.hasLoadedOrders;
+    if (showFullLoading && !silent && ordersLoadingEl && ordersEmptyEl) {
+      ordersLoadingEl.hidden = false;
+      ordersEmptyEl.hidden = true;
+    } else if (silent && state.activeTab === 'orders') {
+      setTopbarIndicator(1);
+    }
+
+    var p = (async function () {
+      try {
+        var res = await window.RestoApi.get('/api/cashier/orders?limit=150');
+        if (seq !== state.reqSeq.orders) return;
+        if (!res.ok) {
+          if (!handleApiFailure(res, 'Gagal memuat status pesanan.')) {
+            if (ordersLoadingEl) ordersLoadingEl.hidden = true;
+          }
+          return;
+        }
+
+        var payload = res.data || {};
+        state.ordersSummary = payload.summary || state.ordersSummary;
+        state.orders = Array.isArray(payload.orders) ? payload.orders : [];
+        state.hasLoadedOrders = true;
+        state.lastFetchedAt.orders = Date.now();
+        if (ordersLoadingEl) ordersLoadingEl.hidden = true;
+        if (state.activeTab === 'orders') {
+          hideError();
+        }
+        renderOrderStats();
+        renderOrders();
+        if (state.activeTab === 'orders') {
+          updateSyncTimestamp();
+        }
+      } catch (_err) {
+        if (seq !== state.reqSeq.orders) return;
+        if (ordersLoadingEl) ordersLoadingEl.hidden = true;
+        if (!silent || !state.hasLoadedOrders) {
+          showError('Tidak dapat memuat status pesanan karena gangguan jaringan.');
+        }
+      } finally {
+        if (state.inFlight.orders === p) state.inFlight.orders = null;
+        if (!showFullLoading && silent && state.activeTab === 'orders') setTopbarIndicator(-1);
+      }
+    })();
+
+    state.inFlight.orders = p;
     return p;
   }
 
@@ -681,6 +776,7 @@
     try {
       await Promise.all([
         fetchBills(silent || state.activeTab !== 'bills', doForce),
+        fetchOrders(silent || state.activeTab !== 'orders', doForce),
         fetchTransactions(silent || state.activeTab !== 'transactions', doForce),
         fetchNotifications(silent || state.activeTab !== 'notifications', doForce),
       ]);
@@ -691,6 +787,31 @@
     } finally {
       state.isRefreshing = false;
     }
+  }
+
+  function pollActiveTab() {
+    if (document.hidden || state.redirecting || state.isRefreshing) return;
+    if (state.activeTab === 'orders') {
+      fetchOrders(true, true);
+    } else if (state.activeTab === 'bills') {
+      fetchBills(true, true);
+    } else if (state.activeTab === 'notifications') {
+      fetchNotifications(true, true);
+    }
+    if (state.notifPopoverOpen && state.activeTab !== 'notifications') {
+      fetchNotifications(true, true);
+    }
+  }
+
+  function startStatusPolling() {
+    if (state.pollTimer) return;
+    state.pollTimer = window.setInterval(pollActiveTab, POLL_INTERVAL_MS);
+  }
+
+  function stopStatusPolling() {
+    if (!state.pollTimer) return;
+    window.clearInterval(state.pollTimer);
+    state.pollTimer = null;
   }
 
   // Rendering helpers
@@ -966,6 +1087,264 @@
       keyFn: function (order) { return String(Number(order.id || 0)); },
       sigFn: billSignature,
       buildFn: buildBillCard,
+    });
+  }
+
+  // ---- Pemantauan Status Pesanan (Read-Only terhadap alur Dapur) ----
+  function mapOrderStatusGroup(rawStatus) {
+    var st = String(rawStatus || '');
+    if (st === 'Diproses') return 'dimasak';
+    if (st === 'Siap') return 'siap';
+    if (st === 'Selesai') return 'diantar';
+    if (st === 'Dibatalkan') return 'dibatalkan';
+    return 'baru';
+  }
+
+  function mapOrderStatusLabel(rawStatus) {
+    var group = mapOrderStatusGroup(rawStatus);
+    if (group === 'dimasak') return 'Sedang Dimasak';
+    if (group === 'siap') return 'Siap Diantar';
+    if (group === 'diantar') return 'Sudah Diantar';
+    if (group === 'dibatalkan') return 'Dibatalkan';
+    return 'Pesanan Baru';
+  }
+
+  function orderStatusCardClass(rawStatus) {
+    var group = mapOrderStatusGroup(rawStatus);
+    if (group === 'dibatalkan') return 'bill-card is-cancelled';
+    return 'bill-card is-status-' + group;
+  }
+
+  function orderStatusPillClass(rawStatus) {
+    var group = mapOrderStatusGroup(rawStatus);
+    if (group === 'dimasak') return 'pill pill-cyan pill-dot';
+    if (group === 'siap') return 'pill pill-ok pill-dot';
+    if (group === 'diantar') return 'pill pill-info pill-dot';
+    if (group === 'dibatalkan') return 'pill pill-err pill-dot';
+    return 'pill pill-warn pill-dot';
+  }
+
+  function computeOrderItemCount(order) {
+    if (order && typeof order.item_count === 'number' && Number.isFinite(order.item_count)) {
+      return Math.max(0, Math.trunc(order.item_count));
+    }
+    var items = order && Array.isArray(order.items) ? order.items : [];
+    return items.reduce(function (sum, item) {
+      return sum + Math.max(0, Math.trunc(Number(item && item.qty ? item.qty : 0)));
+    }, 0);
+  }
+
+  function matchesOrderMonitorFilter(order, statusFilter, rawQuery) {
+    var filter = String(statusFilter || '').trim().toLowerCase();
+    if (filter && mapOrderStatusGroup(order.status) !== filter) {
+      return false;
+    }
+
+    var q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return true;
+
+    var parts = [
+      order.order_no,
+      order.trx_no,
+      order.customer_name,
+      order.table_code,
+      order.table_label,
+      order.status,
+      order.status_label || mapOrderStatusLabel(order.status),
+      order.payment_status === 'Lunas' ? 'lunas' : 'belum dibayar',
+    ];
+
+    if (Array.isArray(order.items)) {
+      order.items.forEach(function (item) {
+        parts.push(item.menu_name_snapshot);
+        parts.push(item.spice_name_snapshot);
+        parts.push(item.note);
+        if (Array.isArray(item.addons)) {
+          item.addons.forEach(function (a) {
+            parts.push(a.addon_name_snapshot);
+          });
+        }
+      });
+    }
+
+    return parts.join(' ').toLowerCase().indexOf(q) !== -1;
+  }
+
+  function sortOrdersNewestFirst(list) {
+    return (Array.isArray(list) ? list.slice() : []).sort(function (a, b) {
+      var tsA = a && a.created_at ? Date.parse(a.created_at) : 0;
+      var tsB = b && b.created_at ? Date.parse(b.created_at) : 0;
+      if (Number.isNaN(tsA)) tsA = 0;
+      if (Number.isNaN(tsB)) tsB = 0;
+      if (tsA !== tsB) return tsB - tsA;
+      return Number(b && b.id ? b.id : 0) - Number(a && a.id ? a.id : 0);
+    });
+  }
+
+  function renderOrderStats() {
+    var summary = state.ordersSummary || {};
+    var baruCount = Number(summary.baru_count || 0);
+    var dimasakCount = Number(summary.dimasak_count || 0);
+    var siapCount = Number(summary.siap_count || 0);
+    var diantarCount = Number(summary.diantar_count || 0);
+    var unpaidCount = Number(summary.unpaid_count || 0);
+    var activeCount = Number(summary.active_count !== undefined ? summary.active_count : (baruCount + dimasakCount + siapCount));
+
+    if (statOrdBaruEl) statOrdBaruEl.textContent = String(baruCount);
+    if (statOrdDimasakEl) statOrdDimasakEl.textContent = String(dimasakCount);
+    if (statOrdSiapEl) statOrdSiapEl.textContent = String(siapCount);
+    if (statOrdDiantarEl) statOrdDiantarEl.textContent = String(diantarCount);
+    if (statOrdUnpaidEl) statOrdUnpaidEl.textContent = String(unpaidCount);
+
+    if (navOrdersBadge) {
+      navOrdersBadge.textContent = String(activeCount);
+      navOrdersBadge.hidden = activeCount === 0;
+    }
+
+    if (state.hasLoadedOrders && state.activeTab === 'orders' && navBillsBadge) {
+      navBillsBadge.textContent = String(unpaidCount);
+    }
+  }
+
+  function buildOrderMonitorCard(order) {
+    var orderId = Number(order.id || 0);
+    var rawStatus = String(order.status || 'Menunggu');
+    var statusLabel = order.status_label || mapOrderStatusLabel(rawStatus);
+    var isCancelled = rawStatus === 'Dibatalkan';
+    var isPaid = String(order.payment_status || 'Belum') === 'Lunas';
+    var isProcessing = state.inFlightOrders.has(orderId);
+    var itemCount = computeOrderItemCount(order);
+
+    var card = createEl('article', orderStatusCardClass(rawStatus));
+
+    var topRow = createEl('div', 'card-top-row');
+    topRow.appendChild(createEl('span', orderStatusPillClass(rawStatus), statusLabel));
+    topRow.appendChild(createEl('span', 'card-time-pill', formatClock(order.created_at)));
+    card.appendChild(topRow);
+
+    var idWrap = createEl('div', 'card-id-wrap');
+    idWrap.appendChild(createEl('strong', 'card-order-no', order.order_no || ('#' + orderId)));
+    idWrap.appendChild(createEl('span', 'card-customer', 'Customer: ' + (order.customer_name ? String(order.customer_name) : '-')));
+    var subText = formatDateTime(order.created_at);
+    if (rawStatus === 'Menunggu' || rawStatus === 'Diterima') {
+      subText += ' · Dapur: ' + rawStatus;
+    }
+    idWrap.appendChild(createEl('span', 'card-sub', subText));
+    card.appendChild(idWrap);
+
+    var pills = createEl('div', 'pill-row card-meta-pills');
+    pills.appendChild(createEl('span', 'pill pill-table', tableDisplay(order)));
+    if (!isCancelled) {
+      pills.appendChild(createEl(
+        'span',
+        isPaid ? 'pill pill-ok pill-dot' : 'pill pill-warn pill-dot',
+        isPaid ? 'Lunas' : 'Belum Dibayar'
+      ));
+    }
+    card.appendChild(pills);
+
+    var preview = createEl('ul', 'bill-items-preview card-items-panel');
+    var items = Array.isArray(order.items) ? order.items : [];
+    if (items.length === 0) {
+      preview.appendChild(createEl('li', 'card-panel-empty', 'Rincian item belum tersedia.'));
+    } else {
+      items.forEach(function (item) {
+        preview.appendChild(buildBillItemElement(item));
+      });
+    }
+    var countRow = createEl('li', 'order-card-summary-row');
+    countRow.appendChild(createEl('span', '', 'Jumlah item'));
+    countRow.appendChild(createEl('strong', '', String(itemCount) + ' item'));
+    preview.appendChild(countRow);
+    card.appendChild(preview);
+
+    card.appendChild(createEl('hr', 'card-divider'));
+
+    var totalRow = createEl('div', 'bill-total-row');
+    totalRow.appendChild(createEl('span', 'bill-total-label', 'Total Harga'));
+    totalRow.appendChild(createEl('strong', 'bill-total-value', formatCardRupiah(order.total_int)));
+    card.appendChild(totalRow);
+
+    if (isCancelled) {
+      card.appendChild(createEl('p', 'order-readonly-note', 'Pesanan dibatalkan oleh Dapur · Tidak ditagih'));
+    } else if (isPaid) {
+      var receiptBtn = createEl('button', 'btn btn-outline-cyan btn-block card-action-btn');
+      receiptBtn.type = 'button';
+      receiptBtn.appendChild(createEl('span', '', 'Lihat Struk'));
+      receiptBtn.addEventListener('click', function () {
+        openReceiptByOrderId(orderId, '');
+      });
+      card.appendChild(receiptBtn);
+    } else {
+      var payBtn = createEl('button', 'btn btn-primary btn-block card-action-btn');
+      payBtn.type = 'button';
+      payBtn.disabled = isProcessing;
+      if (isProcessing) {
+        payBtn.appendChild(createEl('span', 'spinner spinner-navy'));
+        payBtn.appendChild(createEl('span', '', 'Memproses...'));
+      } else {
+        payBtn.appendChild(createEl('span', '', 'Proses Bayar'));
+      }
+      payBtn.addEventListener('click', function () {
+        openPaymentDrawer(order);
+      });
+      card.appendChild(payBtn);
+      card.appendChild(createEl('p', 'order-readonly-note', 'Status pesanan dikelola oleh Dapur'));
+    }
+
+    return card;
+  }
+
+  function orderMonitorSignature(order) {
+    var orderId = Number(order.id || 0);
+    return JSON.stringify([
+      orderId,
+      state.inFlightOrders.has(orderId),
+      order.status || '',
+      order.status_label || '',
+      order.payment_status || '',
+      order.order_no || '',
+      order.trx_no || '',
+      order.customer_name || '',
+      order.table_code || '',
+      order.table_label || '',
+      order.created_at || '',
+      Number(order.total_int || 0),
+      computeOrderItemCount(order),
+      order.items || [],
+    ]);
+  }
+
+  function renderOrders() {
+    if (!state.hasLoadedOrders || !ordersGridEl) return;
+
+    var sorted = sortOrdersNewestFirst(state.orders);
+    var filtered = sorted.filter(function (order) {
+      return matchesOrderMonitorFilter(order, state.ordersStatusFilter, state.ordersSearch);
+    });
+
+    if (ordersEmptyEl) {
+      if (filtered.length === 0) {
+        ordersEmptyEl.hidden = false;
+        if (ordersEmptyTitleEl && ordersEmptyDescEl) {
+          if (state.orders.length === 0) {
+            ordersEmptyTitleEl.textContent = 'Belum ada pesanan';
+            ordersEmptyDescEl.textContent = 'Pesanan pelanggan akan muncul otomatis di sini dan diperbarui berkala.';
+          } else {
+            ordersEmptyTitleEl.textContent = 'Tidak ada pesanan yang cocok';
+            ordersEmptyDescEl.textContent = 'Coba ubah filter status atau kata kunci pencarian.';
+          }
+        }
+      } else {
+        ordersEmptyEl.hidden = true;
+      }
+    }
+
+    reconcileKeyedList(ordersGridEl, filtered, {
+      enterClass: 'is-entering',
+      keyFn: function (order) { return String(Number(order.id || 0)); },
+      sigFn: orderMonitorSignature,
+      buildFn: buildOrderMonitorCard,
     });
   }
 
@@ -1313,6 +1692,7 @@
     state.inFlightOrders.add(orderId);
     updatePaymentFormState();
     renderBills();
+    renderOrders();
 
     try {
       var res = await window.RestoApi.post('/api/cashier/orders/' + orderId + '/pay', body);
@@ -1349,6 +1729,7 @@
       state.inFlightOrders.delete(orderId);
       updatePaymentFormState();
       renderBills();
+      renderOrders();
     }
   }
 
@@ -1612,6 +1993,23 @@
     });
   }
 
+  if (ordersSearchInput) {
+    ordersSearchInput.addEventListener('input', function () {
+      state.ordersSearch = ordersSearchInput.value || '';
+      renderOrders();
+    });
+  }
+
+  orderStatusFilterBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.ordersStatusFilter = btn.getAttribute('data-order-status-filter') || '';
+      orderStatusFilterBtns.forEach(function (item) {
+        item.classList.toggle('is-active', item === btn);
+      });
+      renderOrders();
+    });
+  });
+
   if (trxSearchInput) {
     trxSearchInput.addEventListener('input', function () {
       state.trxSearch = trxSearchInput.value || '';
@@ -1754,9 +2152,18 @@
     });
   }
 
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) {
+      pollActiveTab();
+    }
+  });
+
+  window.addEventListener('pagehide', stopStatusPolling);
+
   // Init
   initTheme();
   initSidebarCollapse();
   switchTab(readTabFromHash(), { skipFetch: true, skipHash: true });
   refreshActiveData(false, true);
+  startStatusPolling();
 })();

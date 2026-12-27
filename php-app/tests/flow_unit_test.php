@@ -932,6 +932,66 @@ foreach ($cashierSvc->listTransactions(100)['data'] as $tx) {
 check('Budi Santoso', $txByOrderId[$custOrder1Id]['order']['customer_name'] ?? null, 'CashierService::listTransactions menampilkan Budi Santoso');
 check('Budi Santoso', $cashierSvc->getReceipt($custOrder1Id)['data']['order']['customer_name'] ?? null, 'CashierService::getReceipt menampilkan Budi Santoso');
 
+// 15. Uji lengkap pemantauan Status Pesanan oleh Kasir (sinkron Dapur -> Kasir, pisah status bayar).
+check(422, $cashierSvc->listOrders('tidak-valid')['status'], 'Filter status listOrders tidak valid ditolak 422');
+
+$monItem = [['menu_id' => 1, 'qty' => 2, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => 'Pedas sedang']];
+$monCreated = $orderSvc->createOrder('tok-m03-valid', $monItem, 'Andi');
+check(201, $monCreated['status'], 'Pesanan Andi berhasil dibuat untuk uji pemantauan Kasir');
+$monId = (int) $monCreated['data']['id'];
+$monOrderNo = (string) $monCreated['data']['order_no'];
+
+// Cek muncul di antrean Dapur.
+$monQueueIds = array_map(static fn (array $o): int => (int) ($o['id'] ?? 0), $kitchenSvc->getQueue()['data']['orders']);
+check(true, in_array($monId, $monQueueIds, true), 'Pesanan Andi masuk ke antrean Dapur');
+
+$findMonOrder = static function (array $list, int $targetId): ?array {
+    $matches = array_values(array_filter($list, static fn (array $o): bool => (int) ($o['id'] ?? 0) === $targetId));
+    check(1, count($matches), "Pesanan #{$targetId} tidak duplikat di listOrders Kasir");
+    return $matches[0] ?? null;
+};
+
+// Cek muncul di Kasir sebagai Pesanan Baru & Belum Dibayar.
+$monAll1 = $cashierSvc->listOrders('', 200);
+check(200, $monAll1['status'], 'CashierService::listOrders mengembalikan 200');
+$monRow1 = $findMonOrder($monAll1['data']['orders'], $monId);
+check('Pesanan Baru', $monRow1['status_label'] ?? null, 'Status awal Andi di Kasir adalah Pesanan Baru');
+check('Andi', $monRow1['customer_name'] ?? null, 'Nama customer Andi tampil di pemantauan Kasir');
+check('Belum', $monRow1['payment_status'] ?? null, 'Status pembayaran awal Andi adalah Belum');
+check(2, $monRow1['item_count'] ?? null, 'Jumlah item Andi terhitung 2');
+check($monOrderNo, $monRow1['order_no'] ?? null, 'Nomor pesanan Andi konsisten');
+check($monId, (int) ($monAll1['data']['orders'][0]['id'] ?? 0), 'Pesanan terbaru tampil paling atas');
+
+// Dapur menerima -> tetap Pesanan Baru di Kasir, lalu Diproses -> Sedang Dimasak.
+check(200, $kitchenSvc->advanceOrderStatus($monId, 'Diterima', 9, User::ROLE_DAPUR)['status'], 'Dapur menerima pesanan Andi');
+$monBaruAfterAccept = $findMonOrder($cashierSvc->listOrders('baru', 200)['data']['orders'], $monId);
+check('Pesanan Baru', $monBaruAfterAccept['status_label'] ?? null, 'Status Diterima tampil sebagai Pesanan Baru');
+check('Diterima', $monBaruAfterAccept['status'] ?? null, 'Detail tahap Dapur Diterima tetap akurat');
+
+check(200, $kitchenSvc->advanceOrderStatus($monId, 'Diproses', 9, User::ROLE_DAPUR)['status'], 'Dapur memproses pesanan Andi');
+$monDimasak = $findMonOrder($cashierSvc->listOrders('dimasak', 200)['data']['orders'], $monId);
+check('Sedang Dimasak', $monDimasak['status_label'] ?? null, 'Kasir melihat status Sedang Dimasak');
+
+// Dapur selesai memasak -> Siap Diantar.
+check(200, $kitchenSvc->advanceOrderStatus($monId, 'Siap', 9, User::ROLE_DAPUR)['status'], 'Dapur menandai pesanan Andi Siap');
+$monSiap = $findMonOrder($cashierSvc->listOrders('siap', 200)['data']['orders'], $monId);
+check('Siap Diantar', $monSiap['status_label'] ?? null, 'Kasir melihat status Siap Diantar');
+
+// Dapur menandai diantar/selesai -> Sudah Diantar, namun Belum Dibayar tetap muncul di tagihan!
+check(200, $kitchenSvc->advanceOrderStatus($monId, 'Selesai', 9, User::ROLE_DAPUR)['status'], 'Dapur menandai pesanan Andi Selesai');
+$monDiantar = $findMonOrder($cashierSvc->listOrders('diantar', 200)['data']['orders'], $monId);
+check('Sudah Diantar', $monDiantar['status_label'] ?? null, 'Kasir melihat status Sudah Diantar');
+check('Belum', $monDiantar['payment_status'] ?? null, 'Sudah Diantar tidak otomatis dianggap Lunas');
+
+$unpaidBillIds = array_map(static fn (array $o): int => (int) ($o['id'] ?? 0), $cashierSvc->listBills('Belum')['data']['bills']);
+check(true, in_array($monId, $unpaidBillIds, true), 'Tagihan Andi tetap tampil di Belum Dibayar setelah diantar');
+
+// Kasir mengonfirmasi pembayaran -> Lunas dengan ID pesanan sama & tanpa duplikasi.
+check(201, $cashierSvc->confirmPayment($monId, 'QRIS', null, 1, 'Kasir Satu', User::ROLE_KASIR, true)['status'], 'Pembayaran Andi via QRIS berhasil');
+$monPaid = $findMonOrder($cashierSvc->listOrders('diantar', 200)['data']['orders'], $monId);
+check('Lunas', $monPaid['payment_status'] ?? null, 'Status pembayaran Andi berubah menjadi Lunas di pemantauan Kasir');
+check($monOrderNo, $monPaid['order_no'] ?? null, 'ID/nomor pesanan Andi tetap sama setelah pembayaran');
+
 echo "Seluruh pengujian unit/logika in-memory selesai dan lulus.\n";
 echo "CATATAN: Uji in-memory BUKAN uji multi-proses MySQL 8.0+ PDO / end-to-end database nyata.\n";
 echo "         Konkurensi nyata unique index event_key wajib diuji terhadap MySQL 8.0+ live.\n";

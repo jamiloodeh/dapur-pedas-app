@@ -76,6 +76,17 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
         <span id="nav-bills-badge" class="count-badge count-badge-cyan">0</span>
       </button>
 
+      <button type="button" id="tab-orders" class="nav-btn" role="tab" aria-selected="false"
+        aria-controls="panel-orders" data-tab="orders">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path>
+          <rect x="9" y="3" width="6" height="4" rx="1"></rect>
+          <path d="M9 12h6M9 16h4"></path>
+        </svg>
+        <span class="nav-label">Status Pesanan</span>
+        <span id="nav-orders-badge" class="count-badge count-badge-cyan" hidden>0</span>
+      </button>
+
       <button type="button" id="tab-transactions" class="nav-btn" role="tab" aria-selected="false"
         aria-controls="panel-transactions" data-tab="transactions">
         <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
@@ -224,7 +235,69 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
         <div id="bills-grid" class="cards-grid order-grid"></div>
       </section>
 
-      <!-- TAB 2: RIWAYAT TRANSAKSI -->
+      <!-- TAB 2: STATUS PESANAN (Pemantauan Read-Only Dapur) -->
+      <section id="panel-orders" class="tab-panel" role="tabpanel" aria-labelledby="tab-orders" hidden>
+        <div class="stats-grid" aria-label="Ringkasan status pesanan">
+          <div class="stat-card stat-warn">
+            <span class="stat-label">Pesanan Baru</span>
+            <strong id="stat-ord-baru" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card stat-cyan">
+            <span class="stat-label">Sedang Dimasak</span>
+            <strong id="stat-ord-dimasak" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card stat-ok">
+            <span class="stat-label">Siap Diantar</span>
+            <strong id="stat-ord-siap" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card stat-info">
+            <span class="stat-label">Sudah Diantar</span>
+            <strong id="stat-ord-diantar" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card stat-accent">
+            <span class="stat-label">Belum Dibayar</span>
+            <strong id="stat-ord-unpaid" class="stat-value">0</strong>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-wrap">
+            <svg class="icon search-icon" aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="orders-search" class="input-control"
+              placeholder="Cari nama customer, nomor meja, atau ID pesanan..." aria-label="Cari status pesanan">
+          </div>
+
+          <div class="chips-row" role="group" aria-label="Filter status pesanan">
+            <button type="button" class="chip-btn is-active" data-order-status-filter="">Semua Pesanan</button>
+            <button type="button" class="chip-btn" data-order-status-filter="baru">Pesanan Baru</button>
+            <button type="button" class="chip-btn" data-order-status-filter="dimasak">Sedang Dimasak</button>
+            <button type="button" class="chip-btn" data-order-status-filter="siap">Siap Diantar</button>
+            <button type="button" class="chip-btn" data-order-status-filter="diantar">Sudah Diantar</button>
+          </div>
+        </div>
+
+        <div id="orders-loading" class="empty-state" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <strong>Memuat status pesanan...</strong>
+        </div>
+
+        <div id="orders-empty" class="empty-state" hidden>
+          <svg class="icon empty-icon" aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path>
+            <rect x="9" y="3" width="6" height="4" rx="1"></rect>
+            <path d="M9 12h6M9 16h4"></path>
+          </svg>
+          <strong id="orders-empty-title">Belum ada pesanan</strong>
+          <p id="orders-empty-desc">Pesanan pelanggan akan muncul otomatis di sini dan diperbarui berkala.</p>
+        </div>
+
+        <div id="orders-grid" class="cards-grid order-grid"></div>
+      </section>
+
+      <!-- TAB 3: RIWAYAT TRANSAKSI -->
       <section id="panel-transactions" class="tab-panel" role="tabpanel" aria-labelledby="tab-transactions" hidden>
         <div class="toolbar">
           <div class="search-wrap">

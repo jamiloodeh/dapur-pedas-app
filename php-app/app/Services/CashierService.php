@@ -21,6 +21,25 @@ final class CashierService
     /** @var array<int, string> */
     public const ALLOWED_PAYMENT_STATUSES = ['Belum', 'Lunas'];
 
+    /** @var array<string, array<int, string>> */
+    public const ORDER_MONITOR_FILTERS = [
+        'baru' => ['Menunggu', 'Diterima'],
+        'dimasak' => ['Diproses'],
+        'siap' => ['Siap'],
+        'diantar' => ['Selesai'],
+        'dibatalkan' => ['Dibatalkan'],
+    ];
+
+    /** @var array<string, string> */
+    public const ORDER_MONITOR_LABELS = [
+        'Menunggu' => 'Pesanan Baru',
+        'Diterima' => 'Pesanan Baru',
+        'Diproses' => 'Sedang Dimasak',
+        'Siap' => 'Siap Diantar',
+        'Selesai' => 'Sudah Diantar',
+        'Dibatalkan' => 'Dibatalkan',
+    ];
+
     public function __construct(
         private readonly OrderRepositoryInterface $orders,
         private readonly PaymentRepositoryInterface $payments,
@@ -79,6 +98,127 @@ final class CashierService
                 ],
                 'filter' => $cleanFilter === '' ? 'Belum' : $cleanFilter,
                 'bills' => $hydrated,
+            ],
+        ];
+    }
+
+    /**
+     * Daftar pemantauan seluruh status pesanan untuk Kasir (read-only terhadap alur Dapur).
+     * Mengambil data langsung dari tabel orders tanpa duplikasi status dan mengurutkan terbaru terlebih dahulu.
+     *
+     * @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
+     */
+    public function listOrders(?string $statusFilter = null, int $limit = 150): array
+    {
+        $cleanFilter = $statusFilter !== null ? strtolower(trim($statusFilter)) : '';
+        $rawMap = [
+            'menunggu' => ['Menunggu'],
+            'diterima' => ['Diterima'],
+            'diproses' => ['Diproses'],
+            'siap' => ['Siap'],
+            'selesai' => ['Selesai'],
+            'dibatalkan' => ['Dibatalkan'],
+        ];
+
+        $allowedStatuses = array_keys(self::ORDER_MONITOR_LABELS);
+        if ($cleanFilter !== '' && !isset(self::ORDER_MONITOR_FILTERS[$cleanFilter]) && !isset($rawMap[$cleanFilter])) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'error' => 'Filter status pesanan tidak valid (gunakan baru, dimasak, siap, diantar, atau kosong).',
+            ];
+        }
+
+        $safeLimit = max(1, min(200, $limit));
+        $allOrders = $this->orders->listByStatuses($allowedStatuses, $safeLimit, 'desc');
+
+        // Pastikan urutan selalu terbaru terlebih dahulu berdasarkan created_at (tie-break id desc).
+        usort($allOrders, static function (array $a, array $b): int {
+            $tsA = strtotime((string) ($a['created_at'] ?? '')) ?: 0;
+            $tsB = strtotime((string) ($b['created_at'] ?? '')) ?: 0;
+            if ($tsA !== $tsB) {
+                return $tsB <=> $tsA;
+            }
+            return ((int) ($b['id'] ?? 0)) <=> ((int) ($a['id'] ?? 0));
+        });
+
+        $summary = [
+            'total_count' => count($allOrders),
+            'active_count' => 0,
+            'baru_count' => 0,
+            'dimasak_count' => 0,
+            'siap_count' => 0,
+            'diantar_count' => 0,
+            'dibatalkan_count' => 0,
+            'unpaid_count' => 0,
+            'paid_count' => 0,
+        ];
+
+        foreach ($allOrders as $order) {
+            $st = (string) ($order['status'] ?? '');
+            $paySt = (string) ($order['payment_status'] ?? 'Belum');
+
+            if (in_array($st, ['Menunggu', 'Diterima'], true)) {
+                $summary['baru_count']++;
+                $summary['active_count']++;
+            } elseif ($st === 'Diproses') {
+                $summary['dimasak_count']++;
+                $summary['active_count']++;
+            } elseif ($st === 'Siap') {
+                $summary['siap_count']++;
+                $summary['active_count']++;
+            } elseif ($st === 'Selesai') {
+                $summary['diantar_count']++;
+            } elseif ($st === 'Dibatalkan') {
+                $summary['dibatalkan_count']++;
+            }
+
+            if ($st !== 'Dibatalkan') {
+                if ($paySt === 'Lunas') {
+                    $summary['paid_count']++;
+                } else {
+                    $summary['unpaid_count']++;
+                }
+            }
+        }
+
+        $targetStatuses = $cleanFilter === ''
+            ? $allowedStatuses
+            : (self::ORDER_MONITOR_FILTERS[$cleanFilter] ?? $rawMap[$cleanFilter]);
+
+        $filtered = array_values(array_filter(
+            $allOrders,
+            static fn (array $o): bool => in_array((string) ($o['status'] ?? ''), $targetStatuses, true),
+        ));
+
+        $tableMap = $this->buildTableMap();
+        $userCache = [];
+        $hydrated = [];
+
+        foreach ($filtered as $order) {
+            $orderId = (int) ($order['id'] ?? 0);
+            $payment = ($order['payment_status'] ?? 'Belum') === 'Lunas'
+                ? $this->payments->findByOrderId($orderId)
+                : null;
+
+            $record = $this->hydrateBillOrder($order, $tableMap, $payment, $userCache);
+            $status = (string) ($record['status'] ?? 'Menunggu');
+            $totalQty = 0;
+            foreach ($record['items'] as $item) {
+                $totalQty += max(0, (int) ($item['qty'] ?? 0));
+            }
+            $record['status_label'] = self::ORDER_MONITOR_LABELS[$status] ?? $status;
+            $record['item_count'] = $totalQty;
+            $hydrated[] = $record;
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'data' => [
+                'summary' => $summary,
+                'filter' => $cleanFilter === '' ? 'all' : $cleanFilter,
+                'orders' => $hydrated,
             ],
         ];
     }

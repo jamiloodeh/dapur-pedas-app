@@ -27,6 +27,14 @@ final class CashierController
         $this->guard(fn (): array => $this->cashier->listBills($status, $limit));
     }
 
+    public function listOrders(): never
+    {
+        $this->auth->requireRole([User::ROLE_KASIR, User::ROLE_ADMIN]);
+        $status = isset($_GET['status']) && is_string($_GET['status']) ? $_GET['status'] : null;
+        $limit = isset($_GET['limit']) ? (int) $_GET['limit'] : 150;
+        $this->guard(fn (): array => $this->cashier->listOrders($status, $limit));
+    }
+
     public function confirmPayment(int $orderId): never
     {
         $user = $this->auth->requireRole([User::ROLE_KASIR, User::ROLE_ADMIN]);
