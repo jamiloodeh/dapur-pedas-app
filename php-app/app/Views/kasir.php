@@ -217,6 +217,23 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
             <input type="search" id="bills-search" class="input-control"
               placeholder="Cari nomor pesanan, transaksi, atau meja..." aria-label="Cari tagihan">
           </div>
+
+          <div class="toolbar-actions">
+            <div class="view-toggle" role="group" aria-label="Pilih tampilan tagihan">
+              <button type="button" class="btn-vt is-active" data-view-scope="bills" data-view-mode="card"
+                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu" title="Kartu">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                </svg>
+              </button>
+              <button type="button" class="btn-vt" data-view-scope="bills" data-view-mode="list"
+                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar" title="Daftar">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                </svg>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div id="bills-loading" class="empty-state">
@@ -270,12 +287,28 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
               placeholder="Cari nama customer, nomor meja, atau ID pesanan..." aria-label="Cari status pesanan">
           </div>
 
-          <div class="chips-row" role="group" aria-label="Filter status pesanan">
-            <button type="button" class="chip-btn is-active" data-order-status-filter="">Semua Pesanan</button>
-            <button type="button" class="chip-btn" data-order-status-filter="baru">Pesanan Baru</button>
-            <button type="button" class="chip-btn" data-order-status-filter="dimasak">Sedang Dimasak</button>
-            <button type="button" class="chip-btn" data-order-status-filter="siap">Siap Diantar</button>
-            <button type="button" class="chip-btn" data-order-status-filter="diantar">Sudah Diantar</button>
+          <div class="toolbar-actions">
+            <div class="chips-row" role="group" aria-label="Filter status pesanan">
+              <button type="button" class="chip-btn is-active" data-order-status-filter="">Semua Pesanan</button>
+              <button type="button" class="chip-btn" data-order-status-filter="baru">Pesanan Baru</button>
+              <button type="button" class="chip-btn" data-order-status-filter="dimasak">Sedang Dimasak</button>
+              <button type="button" class="chip-btn" data-order-status-filter="siap">Siap Diantar</button>
+              <button type="button" class="chip-btn" data-order-status-filter="diantar">Sudah Diantar</button>
+            </div>
+            <div class="view-toggle" role="group" aria-label="Pilih tampilan status pesanan">
+              <button type="button" class="btn-vt is-active" data-view-scope="orders" data-view-mode="card"
+                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu" title="Kartu">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                </svg>
+              </button>
+              <button type="button" class="btn-vt" data-view-scope="orders" data-view-mode="list"
+                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar" title="Daftar">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -309,11 +342,27 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Kasir'));
               placeholder="Cari nomor transaksi, pesanan, atau meja..." aria-label="Cari riwayat transaksi">
           </div>
 
-          <div class="chips-row" role="group" aria-label="Filter metode pembayaran">
-            <button type="button" class="chip-btn is-active" data-method-filter="">Semua</button>
-            <button type="button" class="chip-btn" data-method-filter="Tunai">Tunai</button>
-            <button type="button" class="chip-btn" data-method-filter="QRIS">QRIS</button>
-            <button type="button" class="chip-btn" data-method-filter="EDC">EDC</button>
+          <div class="toolbar-actions">
+            <div class="chips-row" role="group" aria-label="Filter metode pembayaran">
+              <button type="button" class="chip-btn is-active" data-method-filter="">Semua</button>
+              <button type="button" class="chip-btn" data-method-filter="Tunai">Tunai</button>
+              <button type="button" class="chip-btn" data-method-filter="QRIS">QRIS</button>
+              <button type="button" class="chip-btn" data-method-filter="EDC">EDC</button>
+            </div>
+            <div class="view-toggle" role="group" aria-label="Pilih tampilan riwayat transaksi">
+              <button type="button" class="btn-vt is-active" data-view-scope="transactions" data-view-mode="card"
+                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu" title="Kartu">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                </svg>
+              </button>
+              <button type="button" class="btn-vt" data-view-scope="transactions" data-view-mode="list"
+                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar" title="Daftar">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 

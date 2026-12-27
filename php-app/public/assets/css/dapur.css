@@ -2058,5 +2058,186 @@ body.kitchen-app[data-theme="dark"] .topbar-actions .header-icon-btn .icon-theme
   }
 }
 
+/* =====================================================================
+ * VIEW TOGGLE (Kartu / Daftar) — Mengikuti pola Admin & Dapur.dc.html
+ * ===================================================================== */
 
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background-color: var(--card);
+  flex-shrink: 0;
+}
+
+.btn-vt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--mute);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.btn-vt:hover {
+  color: var(--ink);
+  background-color: var(--bg);
+}
+
+.btn-vt.is-active {
+  background-color: var(--navy);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.btn-vt.is-active .icon {
+  stroke: var(--primary);
+}
+
+.btn-vt:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 759px) {
+  .toolbar-actions {
+    justify-content: space-between;
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .toolbar-actions .chips-row {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-vt {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* List Mode — Dapur (Antrean & Riwayat) */
+.orders-grid.is-list,
+.order-grid.is-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.orders-grid.is-list .order-card {
+  height: auto;
+  padding: 14px;
+  gap: 10px;
+  border-radius: 16px;
+}
+
+.orders-grid.is-list .order-items-panel {
+  min-height: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.orders-grid.is-list .items-list {
+  gap: 8px;
+}
+
+.orders-grid.is-list .item-row {
+  gap: 5px;
+}
+
+.kitchen-app[data-theme="dark"] .orders-grid.is-list .order-card,
+.kitchen-app[data-theme="dark"] .orders-grid.is-list .order-card.status-menunggu {
+  background: linear-gradient(90deg, rgba(143, 96, 0, 0.36) 0%, #1f212d 28%, #181a24 100%);
+}
+.kitchen-app[data-theme="dark"] .orders-grid.is-list .order-card.status-diterima {
+  background: linear-gradient(90deg, rgba(30, 73, 133, 0.4) 0%, #1b2232 30%, #181a24 100%);
+}
+.kitchen-app[data-theme="dark"] .orders-grid.is-list .order-card.status-diproses {
+  background: linear-gradient(90deg, rgba(14, 98, 117, 0.4) 0%, #18252d 30%, #181a24 100%);
+}
+.kitchen-app[data-theme="dark"] .orders-grid.is-list .order-card.status-siap {
+  background: linear-gradient(90deg, rgba(17, 112, 59, 0.4) 0%, #192625 30%, #181a24 100%);
+}
+.kitchen-app[data-theme="dark"] .orders-grid.is-list .order-card.status-selesai {
+  background: linear-gradient(90deg, rgba(61, 65, 82, 0.46) 0%, #202330 30%, #181a24 100%);
+}
+
+@media (min-width: 960px) {
+  .orders-grid.is-list .order-card {
+    display: grid;
+    grid-template-columns: minmax(210px, 1.1fr) minmax(260px, 2.2fr) minmax(220px, auto);
+    grid-template-rows: auto auto auto auto;
+    column-gap: 18px;
+    row-gap: 6px;
+    align-items: center;
+    padding: 14px 18px;
+  }
+
+  .orders-grid.is-list .order-top-row {
+    grid-column: 1;
+    grid-row: 1;
+    justify-content: flex-start;
+  }
+
+  .orders-grid.is-list .order-id-wrap {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .orders-grid.is-list .order-no {
+    font-size: 16px;
+  }
+
+  .orders-grid.is-list .oldest-badge {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .orders-grid.is-list .cancel-reason-note {
+    grid-column: 1;
+    grid-row: 4;
+    margin: 0;
+  }
+
+  .orders-grid.is-list .order-items-panel {
+    grid-column: 2;
+    grid-row: 1 / 5;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .orders-grid.is-list .card-divider {
+    display: none;
+  }
+
+  .orders-grid.is-list .order-actions {
+    grid-column: 3;
+    grid-row: 1 / 5;
+    align-self: center;
+    justify-content: flex-end;
+    min-width: 220px;
+  }
+}

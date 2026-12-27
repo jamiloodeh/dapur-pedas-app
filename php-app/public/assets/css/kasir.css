@@ -2185,4 +2185,214 @@ body.cashier-app[data-theme="dark"] .topbar-actions .header-icon-btn .icon-theme
   }
 }
 
+/* =====================================================================
+ * VIEW TOGGLE (Kartu / Daftar) — Mengikuti pola Admin & Kasir.dc.html
+ * ===================================================================== */
 
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background-color: var(--card);
+  flex-shrink: 0;
+}
+
+.btn-vt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background-color: transparent;
+  color: var(--mute);
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.btn-vt:hover {
+  color: var(--ink);
+  background-color: var(--bg);
+}
+
+.btn-vt.is-active {
+  background-color: var(--navy);
+  color: #FFFFFF;
+  border-color: var(--primary);
+}
+
+.btn-vt.is-active .icon {
+  stroke: var(--primary);
+}
+
+.btn-vt:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 759px) {
+  .toolbar-actions {
+    justify-content: space-between;
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+
+  .toolbar-actions .chips-row {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-vt {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* List Mode — Kasir (Tagihan, Status Pesanan, Riwayat Transaksi) */
+.cards-grid.is-list,
+.order-grid.is-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cards-grid.is-list .bill-card {
+  height: auto;
+  padding: 14px;
+  gap: 10px;
+  border-radius: 16px;
+}
+
+.cards-grid.is-list .card-items-panel {
+  min-height: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.cards-grid.is-list .bill-items-preview {
+  gap: 8px;
+}
+
+.cards-grid.is-list .bill-item-row {
+  gap: 5px;
+}
+
+.cards-grid.is-list .trx-meta-box {
+  gap: 6px;
+  font-size: 13px;
+}
+
+.cashier-app[data-theme="dark"] .cards-grid.is-list .bill-card {
+  background: linear-gradient(90deg, rgba(143, 96, 0, 0.36) 0%, #1F212D 28%, #181A24 100%);
+}
+.cashier-app[data-theme="dark"] .cards-grid.is-list .bill-card.is-paid,
+.cashier-app[data-theme="dark"] .cards-grid.is-list .bill-card.is-status-siap {
+  background: linear-gradient(90deg, rgba(17, 112, 59, 0.4) 0%, #1A2426 30%, #181A24 100%);
+}
+.cashier-app[data-theme="dark"] .cards-grid.is-list .bill-card.is-status-dimasak {
+  background: linear-gradient(90deg, rgba(13, 110, 125, 0.4) 0%, #19242B 30%, #181A24 100%);
+}
+.cashier-app[data-theme="dark"] .cards-grid.is-list .bill-card.is-status-diantar {
+  background: linear-gradient(90deg, rgba(33, 69, 133, 0.4) 0%, #1B2130 30%, #181A24 100%);
+}
+.cashier-app[data-theme="dark"] .cards-grid.is-list .bill-card.is-cancelled {
+  background: linear-gradient(90deg, rgba(122, 35, 52, 0.42) 0%, #221B24 30%, #181A24 100%);
+}
+
+@media (min-width: 960px) {
+  .cards-grid.is-list .bill-card {
+    display: grid;
+    grid-template-columns: minmax(210px, 1.15fr) minmax(250px, 2fr) minmax(126px, auto) minmax(160px, auto);
+    grid-template-rows: auto auto auto;
+    column-gap: 18px;
+    row-gap: 6px;
+    align-items: center;
+    padding: 14px 18px;
+  }
+
+  .cards-grid.is-list .card-top-row {
+    grid-column: 1;
+    grid-row: 1;
+    justify-content: flex-start;
+  }
+
+  .cards-grid.is-list .card-id-wrap {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .cards-grid.is-list .card-order-no {
+    font-size: 16px;
+  }
+
+  .cards-grid.is-list .card-meta-pills {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 0;
+  }
+
+  .cards-grid.is-list .card-items-panel {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .cards-grid.is-list .card-divider {
+    display: none;
+  }
+
+  .cards-grid.is-list .bill-total-row {
+    grid-column: 3;
+    grid-row: 1 / 4;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+  }
+
+  .cards-grid.is-list .bill-total-value {
+    font-size: 18px;
+  }
+
+  .cards-grid.is-list .card-action-btn {
+    grid-column: 4;
+    grid-row: 1 / 4;
+    align-self: center;
+  }
+
+  .cards-grid.is-list .card-action-btn:not(:last-child) {
+    grid-row: 1 / 3;
+    align-self: end;
+  }
+
+  .cards-grid.is-list .bill-total-row + .order-readonly-note {
+    grid-column: 4;
+    grid-row: 1 / 4;
+    align-self: center;
+  }
+
+  .cards-grid.is-list .card-action-btn + .order-readonly-note {
+    grid-column: 4;
+    grid-row: 3;
+    align-self: start;
+  }
+}

@@ -9,6 +9,7 @@
   };
 
   var POLL_INTERVAL_MS = 10000;
+  var VIEW_SCOPES = ['bills', 'orders', 'transactions'];
 
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var ICONS = {
@@ -63,6 +64,11 @@
     activeReceiptOrderId: null,
     sidebarCollapsed: false,
     notifPopoverOpen: false,
+    viewModes: {
+      bills: 'card',
+      orders: 'card',
+      transactions: 'card',
+    },
   };
 
   // Elements
@@ -90,6 +96,7 @@
   var headerNotifBadge = document.getElementById('header-notif-badge');
 
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-tab]'));
+  var viewToggleBtns = Array.prototype.slice.call(document.querySelectorAll('[data-view-scope]'));
   var panelBills = document.getElementById('panel-bills');
   var panelOrders = document.getElementById('panel-orders');
   var panelTransactions = document.getElementById('panel-transactions');
@@ -465,6 +472,59 @@
     } catch (_e) {
       // Abaikan jika penyimpanan browser diblokir.
     }
+  }
+
+  // View Mode (Kartu / Daftar — terpisah dari Dapur & Admin)
+  function normalizeViewMode(raw) {
+    return raw === 'list' ? 'list' : 'card';
+  }
+
+  function applyGridViewMode(gridEl, scope) {
+    if (!gridEl) return;
+    gridEl.classList.toggle('is-list', state.viewModes[scope] === 'list');
+  }
+
+  function applyViewModeButtons() {
+    viewToggleBtns.forEach(function (btn) {
+      var scope = btn.getAttribute('data-view-scope');
+      var mode = btn.getAttribute('data-view-mode');
+      var active = state.viewModes[scope] === mode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function applyAllViewModes() {
+    applyGridViewMode(billsGridEl, 'bills');
+    applyGridViewMode(ordersGridEl, 'orders');
+    applyGridViewMode(trxGridEl, 'transactions');
+    applyViewModeButtons();
+  }
+
+  function initViewModes() {
+    VIEW_SCOPES.forEach(function (scope) {
+      try {
+        var saved = window.localStorage.getItem('kasir_view_' + scope);
+        if (saved === 'card' || saved === 'list') {
+          state.viewModes[scope] = normalizeViewMode(saved);
+        }
+      } catch (_e) {
+        // Abaikan jika penyimpanan browser diblokir.
+      }
+    });
+    applyAllViewModes();
+  }
+
+  function setViewMode(scope, mode) {
+    if (VIEW_SCOPES.indexOf(scope) === -1 || (mode !== 'card' && mode !== 'list')) return;
+    if (state.viewModes[scope] === mode) return;
+    state.viewModes[scope] = mode;
+    try {
+      window.localStorage.setItem('kasir_view_' + scope, mode);
+    } catch (_e) {
+      // Abaikan jika penyimpanan browser diblokir.
+    }
+    applyAllViewModes();
   }
 
   // Sidebar mobile drawer
@@ -1986,6 +2046,12 @@
     });
   });
 
+  viewToggleBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      setViewMode(btn.getAttribute('data-view-scope'), btn.getAttribute('data-view-mode'));
+    });
+  });
+
   if (billsSearchInput) {
     billsSearchInput.addEventListener('input', function () {
       state.billsSearch = billsSearchInput.value || '';
@@ -2163,6 +2229,7 @@
   // Init
   initTheme();
   initSidebarCollapse();
+  initViewModes();
   switchTab(readTabFromHash(), { skipFetch: true, skipHash: true });
   refreshActiveData(false, true);
   startStatusPolling();

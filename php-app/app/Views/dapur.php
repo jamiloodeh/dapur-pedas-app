@@ -207,12 +207,28 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
               placeholder="Cari nomor pesanan, meja, atau menu..." aria-label="Cari pesanan di antrean">
           </div>
 
-          <div class="chips-row" role="group" aria-label="Filter status antrean">
-            <button type="button" class="chip-btn is-active" data-chip-filter="">Semua</button>
-            <button type="button" class="chip-btn" data-chip-filter="Menunggu">Menunggu</button>
-            <button type="button" class="chip-btn" data-chip-filter="Diterima">Diterima</button>
-            <button type="button" class="chip-btn" data-chip-filter="Diproses">Diproses</button>
-            <button type="button" class="chip-btn" data-chip-filter="Siap">Siap</button>
+          <div class="toolbar-actions">
+            <div class="chips-row" role="group" aria-label="Filter status antrean">
+              <button type="button" class="chip-btn is-active" data-chip-filter="">Semua</button>
+              <button type="button" class="chip-btn" data-chip-filter="Menunggu">Menunggu</button>
+              <button type="button" class="chip-btn" data-chip-filter="Diterima">Diterima</button>
+              <button type="button" class="chip-btn" data-chip-filter="Diproses">Diproses</button>
+              <button type="button" class="chip-btn" data-chip-filter="Siap">Siap</button>
+            </div>
+            <div class="view-toggle" role="group" aria-label="Pilih tampilan antrean">
+              <button type="button" class="btn-vt is-active" data-view-scope="queue" data-view-mode="card"
+                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu" title="Kartu">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                </svg>
+              </button>
+              <button type="button" class="btn-vt" data-view-scope="queue" data-view-mode="list"
+                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar" title="Daftar">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -244,6 +260,23 @@ $safeUserRole = Security::e((string) ($currentUser['role'] ?? 'Dapur'));
             </svg>
             <input type="search" id="history-search" class="input-control"
               placeholder="Cari riwayat nomor pesanan atau meja..." aria-label="Cari riwayat pesanan">
+          </div>
+
+          <div class="toolbar-actions">
+            <div class="view-toggle" role="group" aria-label="Pilih tampilan riwayat">
+              <button type="button" class="btn-vt is-active" data-view-scope="history" data-view-mode="card"
+                aria-label="Tampilan kartu" aria-pressed="true" data-tip="Kartu" title="Kartu">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z"></path>
+                </svg>
+              </button>
+              <button type="button" class="btn-vt" data-view-scope="history" data-view-mode="list"
+                aria-label="Tampilan daftar" aria-pressed="false" data-tip="Daftar" title="Daftar">
+                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13"></path>
+                </svg>
+              </button>
+            </div>
           </div>
         </div>
 

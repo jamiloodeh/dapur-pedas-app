@@ -17,6 +17,8 @@
     notifications: 'Notifikasi Dapur',
   };
 
+  var VIEW_SCOPES = ['queue', 'history'];
+
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var ICONS = {
     clock: 'M12 6v6l4 2M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0',
@@ -54,6 +56,10 @@
     redirecting: false,
     sidebarCollapsed: false,
     notifPopoverOpen: false,
+    viewModes: {
+      queue: 'card',
+      history: 'card',
+    },
   };
 
   // Elements
@@ -80,6 +86,7 @@
   var headerNotifBadge = document.getElementById('header-notif-badge');
 
   var tabButtons = Array.prototype.slice.call(document.querySelectorAll('[data-tab]'));
+  var viewToggleBtns = Array.prototype.slice.call(document.querySelectorAll('[data-view-scope]'));
   var panelQueue = document.getElementById('panel-queue');
   var panelHistory = document.getElementById('panel-history');
   var panelNotifs = document.getElementById('panel-notifications');
@@ -414,6 +421,64 @@
     state.notifPopoverOpen = false;
     notifPopoverEl.hidden = true;
     if (bellBtn) bellBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  // View Mode (Kartu / Daftar — terpisah dari Kasir & Admin)
+  function normalizeViewMode(raw) {
+    return raw === 'list' ? 'list' : 'card';
+  }
+
+  function applyQueueViewMode() {
+    if (!queueGroupsEl) return;
+    var isList = state.viewModes.queue === 'list';
+    var grids = queueGroupsEl.querySelectorAll('.orders-grid');
+    for (var i = 0; i < grids.length; i++) {
+      grids[i].classList.toggle('is-list', isList);
+    }
+  }
+
+  function applyViewModeButtons() {
+    viewToggleBtns.forEach(function (btn) {
+      var scope = btn.getAttribute('data-view-scope');
+      var mode = btn.getAttribute('data-view-mode');
+      var active = state.viewModes[scope] === mode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function applyAllViewModes() {
+    applyQueueViewMode();
+    if (historyGridEl) {
+      historyGridEl.classList.toggle('is-list', state.viewModes.history === 'list');
+    }
+    applyViewModeButtons();
+  }
+
+  function initViewModes() {
+    VIEW_SCOPES.forEach(function (scope) {
+      try {
+        var saved = window.localStorage.getItem('dapur_view_' + scope);
+        if (saved === 'card' || saved === 'list') {
+          state.viewModes[scope] = normalizeViewMode(saved);
+        }
+      } catch (_e) {
+        // Abaikan jika penyimpanan browser diblokir.
+      }
+    });
+    applyAllViewModes();
+  }
+
+  function setViewMode(scope, mode) {
+    if (VIEW_SCOPES.indexOf(scope) === -1 || (mode !== 'card' && mode !== 'list')) return;
+    if (state.viewModes[scope] === mode) return;
+    state.viewModes[scope] = mode;
+    try {
+      window.localStorage.setItem('dapur_view_' + scope, mode);
+    } catch (_e) {
+      // Abaikan jika penyimpanan browser diblokir.
+    }
+    applyAllViewModes();
   }
 
   function toggleNotifPopover() {
@@ -998,6 +1063,7 @@
       if (!section) return;
       var grid = section.querySelector('.orders-grid');
       if (!grid) return;
+      grid.classList.toggle('is-list', state.viewModes.queue === 'list');
       reconcileKeyedList(grid, g.orders, {
         enterClass: 'is-entering',
         keyFn: function (order) { return String(Number(order.id || 0)); },
@@ -1490,6 +1556,12 @@
     });
   });
 
+  viewToggleBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      setViewMode(btn.getAttribute('data-view-scope'), btn.getAttribute('data-view-mode'));
+    });
+  });
+
   statButtons.forEach(function (btn) {
     btn.addEventListener('click', function () {
       setStatusFilter(btn.getAttribute('data-status-filter') || '');
@@ -1620,6 +1692,7 @@
   // Init
   initTheme();
   initSidebarCollapse();
+  initViewModes();
   switchTab(readTabFromHash(), { skipFetch: true, skipHash: true });
   refreshActiveData(false, true);
 })();
