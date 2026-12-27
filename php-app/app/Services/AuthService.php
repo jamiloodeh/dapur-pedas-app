@@ -109,6 +109,30 @@ final class AuthService
         ];
     }
 
+    /**
+     * Memperbarui nama tampilan pada session pengguna yang sedang login
+     * tanpa mengubah struktur autentikasi atau role lain.
+     */
+    public function updateSessionUserName(int $userId, string $name): void
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            return;
+        }
+
+        $user = $_SESSION[self::SESSION_USER_KEY] ?? null;
+        if (!is_array($user) || (int) ($user['id'] ?? 0) !== $userId) {
+            return;
+        }
+
+        $cleanName = trim($name);
+        if ($cleanName === '') {
+            return;
+        }
+
+        $user['name'] = $cleanName;
+        $_SESSION[self::SESSION_USER_KEY] = $user;
+    }
+
     public function logout(): void
     {
         if (session_status() !== PHP_SESSION_ACTIVE) {

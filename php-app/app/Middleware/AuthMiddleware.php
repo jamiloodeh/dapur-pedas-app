@@ -46,6 +46,11 @@ final class AuthMiddleware
         return $user;
     }
 
+    public function refreshCurrentUserName(int $userId, string $name): void
+    {
+        $this->auth->updateSessionUserName($userId, $name);
+    }
+
     public static function requireCsrf(?string $token): void
     {
         if (!Security::verifyCsrfToken($token)) {

@@ -54,6 +54,11 @@
     staffSearch: '',
     staffRoleFilter: '',
     settings: null,
+    settingsCategory: 'restoran',
+    logoFile: null,
+    logoPreviewUrl: null,
+    logoUploading: false,
+    logoDeleting: false,
     notifications: [],
     hasLoadedDashboard: false,
     hasLoadedReport: false,
@@ -257,19 +262,62 @@
   var repNoteEl = document.getElementById('rep-note');
 
   // Settings elements
+  var SETTINGS_CAT_STORAGE_KEY = 'dp_admin_settings_cat';
+  var VALID_SETTINGS_CATS = ['restoran', 'struk', 'akun'];
   var settingsLoadingEl = document.getElementById('settings-loading');
   var settingsContentEl = document.getElementById('settings-content');
+  var settingsCatBtns = Array.prototype.slice.call(document.querySelectorAll('[data-settings-cat]'));
+  var settingsCatPanels = {
+    restoran: document.getElementById('settings-cat-restoran'),
+    struk: document.getElementById('settings-cat-struk'),
+    akun: document.getElementById('settings-cat-akun'),
+  };
+
+  var logoAlertEl = document.getElementById('logo-alert');
+  var logoPreviewImg = document.getElementById('logo-preview-img');
+  var logoPreviewEmpty = document.getElementById('logo-preview-empty');
+  var logoFileInput = document.getElementById('logo-file-input');
+  var logoFileMetaEl = document.getElementById('logo-file-meta');
+  var logoPickLabelEl = document.getElementById('logo-pick-label');
+  var logoUploadBtn = document.getElementById('logo-upload-btn');
+  var logoUploadSpinner = document.getElementById('logo-upload-spinner');
+  var logoUploadLabel = document.getElementById('logo-upload-label');
+  var logoCancelPickBtn = document.getElementById('logo-cancel-pick-btn');
+  var logoDeleteBtn = document.getElementById('logo-delete-btn');
+
   var settingsFormEl = document.getElementById('settings-form');
   var settingsAlertEl = document.getElementById('settings-alert');
   var setNameInput = document.getElementById('set-name');
   var setAddressInput = document.getElementById('set-address');
-  var setReceiptNoteInput = document.getElementById('set-receipt-note');
+  var setNameCountEl = document.getElementById('set-name-count');
+  var setAddressCountEl = document.getElementById('set-address-count');
   var settingsSaveBtn = document.getElementById('settings-save-btn');
+  var settingsSaveSpinner = document.getElementById('settings-save-spinner');
+  var settingsSaveLabel = document.getElementById('settings-save-label');
+
+  var receiptSettingsFormEl = document.getElementById('receipt-settings-form');
+  var receiptSettingsAlertEl = document.getElementById('receipt-settings-alert');
+  var receiptSetNameInput = document.getElementById('receipt-set-name');
+  var receiptSetAddressInput = document.getElementById('receipt-set-address');
+  var setReceiptNoteInput = document.getElementById('set-receipt-note');
+  var receiptSetNameCountEl = document.getElementById('receipt-set-name-count');
+  var receiptSetAddressCountEl = document.getElementById('receipt-set-address-count');
+  var setReceiptNoteCountEl = document.getElementById('set-receipt-note-count');
+  var receiptLogoThumb = document.getElementById('receipt-logo-thumb');
+  var receiptLogoThumbEmpty = document.getElementById('receipt-logo-thumb-empty');
+  var receiptLogoStatusEl = document.getElementById('receipt-logo-status');
+  var receiptManageLogoBtn = document.getElementById('receipt-manage-logo-btn');
+  var receiptSettingsSaveBtn = document.getElementById('receipt-settings-save-btn');
+  var receiptSaveSpinner = document.getElementById('receipt-save-spinner');
+  var receiptSaveLabel = document.getElementById('receipt-save-label');
+  var receiptPreviewSheetEl = document.getElementById('receipt-preview-sheet');
 
   var profileFormEl = document.getElementById('profile-form');
   var profileAlertEl = document.getElementById('profile-alert');
   var profNameInput = document.getElementById('prof-name');
   var profileSaveBtn = document.getElementById('profile-save-btn');
+  var profileSaveSpinner = document.getElementById('profile-save-spinner');
+  var profileSaveLabel = document.getElementById('profile-save-label');
 
   var passwordFormEl = document.getElementById('password-form');
   var passwordAlertEl = document.getElementById('password-alert');
@@ -277,6 +325,8 @@
   var pwNewInput = document.getElementById('pw-new');
   var pwConfirmInput = document.getElementById('pw-confirm');
   var passwordSaveBtn = document.getElementById('password-save-btn');
+  var passwordSaveSpinner = document.getElementById('password-save-spinner');
+  var passwordSaveLabel = document.getElementById('password-save-label');
 
   // Notifications elements
   var markAllReadBtn = document.getElementById('mark-all-read-btn');
@@ -3510,6 +3560,297 @@
   }
 
   // ================= FETCH & RENDER: SETTINGS =================
+  function readSavedSettingsCategory() {
+    try {
+      var saved = localStorage.getItem(SETTINGS_CAT_STORAGE_KEY);
+      if (saved && VALID_SETTINGS_CATS.indexOf(saved) !== -1) {
+        return saved;
+      }
+    } catch (_err) {
+      // ignore storage errors
+    }
+    return 'restoran';
+  }
+
+  function switchSettingsCategory(cat) {
+    var target = VALID_SETTINGS_CATS.indexOf(cat) !== -1 ? cat : 'restoran';
+    state.settingsCategory = target;
+    settingsCatBtns.forEach(function (btn) {
+      var isMatch = btn.getAttribute('data-settings-cat') === target;
+      btn.classList.toggle('is-active', isMatch);
+      btn.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+    });
+    VALID_SETTINGS_CATS.forEach(function (key) {
+      var panel = settingsCatPanels[key];
+      if (panel) panel.hidden = key !== target;
+    });
+    try {
+      localStorage.setItem(SETTINGS_CAT_STORAGE_KEY, target);
+    } catch (_err) {
+      // ignore storage errors
+    }
+    if (target === 'struk') {
+      renderReceiptPreview();
+    }
+  }
+
+  function setButtonLoading(btn, spinner, labelEl, isLoading, loadingText, idleText) {
+    if (btn) btn.disabled = Boolean(isLoading);
+    if (spinner) spinner.hidden = !isLoading;
+    if (labelEl) labelEl.textContent = isLoading ? loadingText : idleText;
+  }
+
+  function formatFileSize(bytes) {
+    var num = Number(bytes || 0);
+    if (num >= 1024 * 1024) {
+      return (num / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+    return Math.max(1, Math.round(num / 1024)) + ' KB';
+  }
+
+  function updateCharCounter(inputEl, counterEl, maxLen) {
+    if (!inputEl || !counterEl) return;
+    var len = String(inputEl.value || '').length;
+    counterEl.textContent = len + '/' + maxLen;
+    var ratio = maxLen > 0 ? len / maxLen : 0;
+    counterEl.classList.toggle('is-at-limit', len >= maxLen);
+    counterEl.classList.toggle('is-near-limit', len < maxLen && ratio >= 0.85);
+  }
+
+  function updateAllSettingsCounters() {
+    updateCharCounter(setNameInput, setNameCountEl, 120);
+    updateCharCounter(setAddressInput, setAddressCountEl, 255);
+    updateCharCounter(receiptSetNameInput, receiptSetNameCountEl, 120);
+    updateCharCounter(receiptSetAddressInput, receiptSetAddressCountEl, 255);
+    updateCharCounter(setReceiptNoteInput, setReceiptNoteCountEl, 255);
+  }
+
+  function revokeLogoPreviewUrl() {
+    if (state.logoPreviewUrl) {
+      try {
+        URL.revokeObjectURL(state.logoPreviewUrl);
+      } catch (_err) {
+        // ignore revoke failure
+      }
+      state.logoPreviewUrl = null;
+    }
+  }
+
+  function clearStagedLogo() {
+    state.logoFile = null;
+    revokeLogoPreviewUrl();
+    if (logoFileInput) logoFileInput.value = '';
+  }
+
+  function getSavedLogoPath() {
+    var raw = state.settings && state.settings.logo_path ? String(state.settings.logo_path) : '';
+    return isSafeImageUrl(raw) ? raw : '';
+  }
+
+  function getEffectiveLogoSrc() {
+    if (state.logoPreviewUrl) return state.logoPreviewUrl;
+    return getSavedLogoPath();
+  }
+
+  function renderLogoUI() {
+    var savedPath = getSavedLogoPath();
+    var stagedFile = state.logoFile;
+    var effectiveSrc = getEffectiveLogoSrc();
+    var busy = Boolean(state.logoUploading || state.logoDeleting);
+
+    if (logoPreviewImg && logoPreviewEmpty) {
+      if (effectiveSrc) {
+        if (logoPreviewImg.getAttribute('src') !== effectiveSrc) {
+          logoPreviewImg.setAttribute('src', effectiveSrc);
+        }
+        logoPreviewImg.hidden = false;
+        logoPreviewEmpty.hidden = true;
+      } else {
+        logoPreviewImg.removeAttribute('src');
+        logoPreviewImg.hidden = true;
+        logoPreviewEmpty.hidden = false;
+      }
+    }
+
+    if (logoFileMetaEl) {
+      if (stagedFile) {
+        logoFileMetaEl.textContent = 'Dipilih: ' + stagedFile.name + ' (' + formatFileSize(stagedFile.size) + ') — belum disimpan.';
+      } else if (savedPath) {
+        logoFileMetaEl.textContent = 'Logo restoran aktif dan tampil pada struk pembayaran Kasir.';
+      } else {
+        logoFileMetaEl.textContent = 'Belum ada file logo tersimpan.';
+      }
+    }
+
+    if (logoPickLabelEl) {
+      logoPickLabelEl.textContent = (savedPath || stagedFile) ? 'Ganti Logo' : 'Pilih Logo';
+    }
+    if (logoUploadBtn) {
+      logoUploadBtn.disabled = !stagedFile || busy;
+    }
+    if (logoCancelPickBtn) {
+      logoCancelPickBtn.hidden = !stagedFile;
+      logoCancelPickBtn.disabled = busy;
+    }
+    if (logoDeleteBtn) {
+      logoDeleteBtn.hidden = !savedPath;
+      logoDeleteBtn.disabled = busy;
+    }
+
+    if (receiptLogoThumb && receiptLogoThumbEmpty) {
+      if (effectiveSrc) {
+        if (receiptLogoThumb.getAttribute('src') !== effectiveSrc) {
+          receiptLogoThumb.setAttribute('src', effectiveSrc);
+        }
+        receiptLogoThumb.hidden = false;
+        receiptLogoThumbEmpty.hidden = true;
+      } else {
+        receiptLogoThumb.removeAttribute('src');
+        receiptLogoThumb.hidden = true;
+        receiptLogoThumbEmpty.hidden = false;
+      }
+    }
+    if (receiptLogoStatusEl) {
+      if (stagedFile) {
+        receiptLogoStatusEl.textContent = 'Pratinjau logo baru (belum disimpan di kategori Restoran).';
+      } else if (savedPath) {
+        receiptLogoStatusEl.textContent = 'Logo aktif dari kategori Restoran.';
+      } else {
+        receiptLogoStatusEl.textContent = 'Belum ada logo. Anda dapat mengunggahnya di kategori Restoran.';
+      }
+    }
+  }
+
+  function appendReceiptLine(parent, label, value, extraClass) {
+    var line = createEl('div', 'receipt-line' + (extraClass ? ' ' + extraClass : ''));
+    line.appendChild(createEl('span', '', label));
+    line.appendChild(createEl('span', '', value));
+    parent.appendChild(line);
+  }
+
+  function renderReceiptPreview() {
+    if (!receiptPreviewSheetEl) return;
+    clearNode(receiptPreviewSheetEl);
+
+    var nameVal = (receiptSetNameInput ? receiptSetNameInput.value : (setNameInput ? setNameInput.value : '')).trim();
+    var addrVal = (receiptSetAddressInput ? receiptSetAddressInput.value : (setAddressInput ? setAddressInput.value : '')).trim();
+    var noteVal = (setReceiptNoteInput ? setReceiptNoteInput.value : '').trim();
+    var logoSrc = getEffectiveLogoSrc();
+
+    receiptPreviewSheetEl.appendChild(createEl('div', 'receipt-preview-ribbon', 'PRATINJAU'));
+
+    var head = createEl('div', 'receipt-head');
+    if (logoSrc) {
+      var logoImg = createEl('img', 'receipt-logo');
+      logoImg.setAttribute('src', logoSrc);
+      logoImg.setAttribute('alt', 'Logo pratinjau struk');
+      logoImg.addEventListener('error', function () {
+        logoImg.remove();
+      });
+      head.appendChild(logoImg);
+    }
+    head.appendChild(createEl('h3', 'receipt-store-name', nameVal || 'Nama Restoran'));
+    if (addrVal) {
+      head.appendChild(createEl('p', 'receipt-store-addr', addrVal));
+    }
+    receiptPreviewSheetEl.appendChild(head);
+
+    var meta = createEl('div', 'receipt-meta');
+    appendReceiptLine(meta, 'No. Transaksi', 'TRX-CONTOH-001');
+    appendReceiptLine(meta, 'No. Pesanan', 'ORD-0001');
+    appendReceiptLine(meta, 'Customer', 'Budi (Contoh)');
+    appendReceiptLine(meta, 'Meja', 'M-01');
+    appendReceiptLine(meta, 'Waktu Bayar', formatDateTime(new Date().toISOString()));
+    appendReceiptLine(meta, 'Kasir', sidebarUserNameEl ? sidebarUserNameEl.textContent : 'Staf Kasir');
+    receiptPreviewSheetEl.appendChild(meta);
+
+    var sampleItems = [
+      {
+        name: 'Ayam Bakar Pedas',
+        qty: 2,
+        price: 25000,
+        sub: 'Level 3 (+Rp0), Extra Sambal (+Rp3.000)',
+        total: 56000,
+      },
+      {
+        name: 'Es Teh Manis',
+        qty: 2,
+        price: 6000,
+        sub: '',
+        total: 12000,
+      },
+    ];
+    var itemsWrap = createEl('div', 'receipt-items');
+    sampleItems.forEach(function (item) {
+      var row = createEl('div', 'receipt-item-row');
+      appendReceiptLine(row, item.name + ' x' + item.qty, formatRupiah(item.total));
+      if (item.sub) {
+        row.appendChild(createEl('div', 'receipt-line-sub', item.sub));
+      }
+      itemsWrap.appendChild(row);
+    });
+    receiptPreviewSheetEl.appendChild(itemsWrap);
+
+    var totals = createEl('div', 'receipt-totals');
+    appendReceiptLine(totals, 'TOTAL', formatRupiah(68000), 'receipt-grand-total');
+    appendReceiptLine(totals, 'Metode', 'Tunai');
+    appendReceiptLine(totals, 'Uang diterima', formatRupiah(100000));
+    appendReceiptLine(totals, 'Kembalian', formatRupiah(32000));
+    receiptPreviewSheetEl.appendChild(totals);
+
+    if (noteVal) {
+      receiptPreviewSheetEl.appendChild(createEl('p', 'receipt-note', noteVal));
+    }
+  }
+
+  function applyRestaurantNameToChrome(nameVal) {
+    if (!nameVal) return;
+    state.restaurantName = String(nameVal);
+    if (sidebarBrandNameEl) sidebarBrandNameEl.textContent = state.restaurantName;
+    bodyEl.setAttribute('data-restaurant', state.restaurantName);
+  }
+
+  function syncSettingsInputsFromState(data) {
+    var safeData = data || {};
+    var nameStr = String(safeData.name || '');
+    var addrStr = String(safeData.address || '');
+    var noteStr = String(safeData.receipt_note || '');
+
+    if (setNameInput) setNameInput.value = nameStr;
+    if (receiptSetNameInput) receiptSetNameInput.value = nameStr;
+    if (setAddressInput) setAddressInput.value = addrStr;
+    if (receiptSetAddressInput) receiptSetAddressInput.value = addrStr;
+    if (setReceiptNoteInput) setReceiptNoteInput.value = noteStr;
+
+    updateAllSettingsCounters();
+    renderLogoUI();
+    renderReceiptPreview();
+  }
+
+  function syncNameFields(sourceEl) {
+    var val = sourceEl ? sourceEl.value : '';
+    if (sourceEl === setNameInput && receiptSetNameInput) {
+      receiptSetNameInput.value = val;
+    } else if (sourceEl === receiptSetNameInput && setNameInput) {
+      setNameInput.value = val;
+    }
+    updateCharCounter(setNameInput, setNameCountEl, 120);
+    updateCharCounter(receiptSetNameInput, receiptSetNameCountEl, 120);
+    renderReceiptPreview();
+  }
+
+  function syncAddressFields(sourceEl) {
+    var val = sourceEl ? sourceEl.value : '';
+    if (sourceEl === setAddressInput && receiptSetAddressInput) {
+      receiptSetAddressInput.value = val;
+    } else if (sourceEl === receiptSetAddressInput && setAddressInput) {
+      setAddressInput.value = val;
+    }
+    updateCharCounter(setAddressInput, setAddressCountEl, 255);
+    updateCharCounter(receiptSetAddressInput, receiptSetAddressCountEl, 255);
+    renderReceiptPreview();
+  }
+
   function fetchSettings(silent, force) {
     if (!force && state.inFlight.settings) return state.inFlight.settings;
     if (!force && state.hasLoadedSettings && isCacheFresh('settings', TAB_FRESH_MS)) {
@@ -3538,9 +3879,11 @@
         state.settings = res.data || {};
         state.hasLoadedSettings = true;
         state.lastFetchedAt.settings = Date.now();
-        setNameInput.value = String(state.settings.name || '');
-        setAddressInput.value = String(state.settings.address || '');
-        setReceiptNoteInput.value = String(state.settings.receipt_note || '');
+        syncSettingsInputsFromState(state.settings);
+        if (state.settings.name) {
+          applyRestaurantNameToChrome(state.settings.name);
+        }
+        switchSettingsCategory(state.settingsCategory);
         settingsLoadingEl.hidden = true;
         settingsContentEl.hidden = false;
         updateSyncText();
@@ -4009,43 +4352,291 @@
     });
   });
 
+  // Settings category navigation & live preview bindings
+  settingsCatBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      switchSettingsCategory(btn.getAttribute('data-settings-cat') || 'restoran');
+    });
+  });
+
+  if (receiptManageLogoBtn) {
+    receiptManageLogoBtn.addEventListener('click', function () {
+      switchSettingsCategory('restoran');
+      if (logoFileInput) logoFileInput.focus();
+    });
+  }
+
+  if (setNameInput) {
+    setNameInput.addEventListener('input', function () { syncNameFields(setNameInput); });
+  }
+  if (receiptSetNameInput) {
+    receiptSetNameInput.addEventListener('input', function () { syncNameFields(receiptSetNameInput); });
+  }
+  if (setAddressInput) {
+    setAddressInput.addEventListener('input', function () { syncAddressFields(setAddressInput); });
+  }
+  if (receiptSetAddressInput) {
+    receiptSetAddressInput.addEventListener('input', function () { syncAddressFields(receiptSetAddressInput); });
+  }
+  if (setReceiptNoteInput) {
+    setReceiptNoteInput.addEventListener('input', function () {
+      updateCharCounter(setReceiptNoteInput, setReceiptNoteCountEl, 255);
+      renderReceiptPreview();
+    });
+  }
+
+  if (logoPreviewImg) {
+    logoPreviewImg.addEventListener('error', function () {
+      logoPreviewImg.hidden = true;
+      if (logoPreviewEmpty) logoPreviewEmpty.hidden = false;
+    });
+  }
+  if (receiptLogoThumb) {
+    receiptLogoThumb.addEventListener('error', function () {
+      receiptLogoThumb.hidden = true;
+      if (receiptLogoThumbEmpty) receiptLogoThumbEmpty.hidden = false;
+    });
+  }
+
+  if (logoFileInput) {
+    logoFileInput.addEventListener('change', function () {
+      setInlineAlert(logoAlertEl, '');
+      var file = logoFileInput.files && logoFileInput.files[0];
+      if (!file) {
+        clearStagedLogo();
+        renderLogoUI();
+        renderReceiptPreview();
+        return;
+      }
+      if (ALLOWED_IMAGE_TYPES.indexOf(file.type) === -1) {
+        clearStagedLogo();
+        renderLogoUI();
+        renderReceiptPreview();
+        setInlineAlert(logoAlertEl, 'Format logo harus JPG, PNG, atau WebP.');
+        return;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        clearStagedLogo();
+        renderLogoUI();
+        renderReceiptPreview();
+        setInlineAlert(logoAlertEl, 'Ukuran logo maksimal 2 MB.');
+        return;
+      }
+      revokeLogoPreviewUrl();
+      state.logoFile = file;
+      state.logoPreviewUrl = URL.createObjectURL(file);
+      renderLogoUI();
+      renderReceiptPreview();
+    });
+  }
+
+  if (logoCancelPickBtn) {
+    logoCancelPickBtn.addEventListener('click', function () {
+      setInlineAlert(logoAlertEl, '');
+      clearStagedLogo();
+      renderLogoUI();
+      renderReceiptPreview();
+    });
+  }
+
+  if (logoUploadBtn) {
+    logoUploadBtn.addEventListener('click', async function () {
+      if (!state.logoFile || state.logoUploading || state.logoDeleting) return;
+      setInlineAlert(logoAlertEl, '');
+      state.logoUploading = true;
+      setButtonLoading(logoUploadBtn, logoUploadSpinner, logoUploadLabel, true, 'Menyimpan...', 'Simpan Logo');
+      if (logoCancelPickBtn) logoCancelPickBtn.disabled = true;
+      if (logoDeleteBtn) logoDeleteBtn.disabled = true;
+
+      try {
+        var fd = new FormData();
+        fd.append('logo', state.logoFile);
+        var res = await postFormData('/api/admin/settings/logo', fd, false);
+        if (!res.ok) {
+          if (res.status === 401) { redirectToLogin(); return; }
+          setInlineAlert(logoAlertEl, res.error || 'Gagal mengunggah logo restoran.');
+          return;
+        }
+        state.settings = res.data || state.settings || {};
+        state.lastFetchedAt.settings = Date.now();
+        clearStagedLogo();
+        showToast('Logo restoran berhasil disimpan.');
+      } catch (_err) {
+        setInlineAlert(logoAlertEl, 'Gangguan jaringan saat mengunggah logo restoran.');
+      } finally {
+        state.logoUploading = false;
+        setButtonLoading(logoUploadBtn, logoUploadSpinner, logoUploadLabel, false, 'Menyimpan...', 'Simpan Logo');
+        renderLogoUI();
+        renderReceiptPreview();
+      }
+    });
+  }
+
+  if (logoDeleteBtn) {
+    logoDeleteBtn.addEventListener('click', function () {
+      if (state.logoUploading || state.logoDeleting || !getSavedLogoPath()) return;
+      setInlineAlert(logoAlertEl, '');
+      openConfirmDialog(
+        'Hapus logo restoran?',
+        'Logo akan dihapus dari server dan tidak lagi tampil pada struk Kasir.',
+        'Hapus Logo',
+        async function () {
+          state.logoDeleting = true;
+          renderLogoUI();
+          try {
+            var res = await window.RestoApi.request('/api/admin/settings/logo', {
+              method: 'DELETE',
+            });
+            if (res.ok) {
+              state.settings = res.data || Object.assign({}, state.settings || {}, { logo_path: null });
+              state.lastFetchedAt.settings = Date.now();
+              clearStagedLogo();
+              showToast('Logo restoran berhasil dihapus.');
+            }
+            return res;
+          } finally {
+            state.logoDeleting = false;
+            renderLogoUI();
+            renderReceiptPreview();
+          }
+        },
+        'btn-danger'
+      );
+    });
+  }
+
   // Settings forms
   settingsFormEl.addEventListener('submit', async function (event) {
     event.preventDefault();
     setInlineAlert(settingsAlertEl, '');
-    settingsSaveBtn.disabled = true;
+    var nameVal = setNameInput.value.trim();
+    var addrVal = setAddressInput.value.trim();
+    if (!nameVal) {
+      setInlineAlert(settingsAlertEl, 'Nama restoran wajib diisi.');
+      setNameInput.focus();
+      return;
+    }
+    if (nameVal.length > 120) {
+      setInlineAlert(settingsAlertEl, 'Nama restoran maksimal 120 karakter.');
+      setNameInput.focus();
+      return;
+    }
+    if (addrVal.length > 255) {
+      setInlineAlert(settingsAlertEl, 'Alamat restoran maksimal 255 karakter.');
+      setAddressInput.focus();
+      return;
+    }
+    setButtonLoading(settingsSaveBtn, settingsSaveSpinner, settingsSaveLabel, true, 'Menyimpan...', 'Simpan Identitas');
     try {
       var res = await window.RestoApi.post('/api/admin/settings', {
-        name: setNameInput.value.trim(),
-        address: setAddressInput.value.trim(),
-        receipt_note: setReceiptNoteInput.value.trim(),
+        name: nameVal,
+        address: addrVal,
       });
       if (!res.ok) {
         if (res.status === 401) { redirectToLogin(); return; }
-        setInlineAlert(settingsAlertEl, res.error || 'Gagal menyimpan pengaturan.');
+        setInlineAlert(settingsAlertEl, res.error || 'Gagal menyimpan identitas restoran.');
         return;
       }
-      var updated = res.data || {};
-      if (updated.name) {
-        state.restaurantName = String(updated.name);
-        sidebarBrandNameEl.textContent = state.restaurantName;
-        bodyEl.setAttribute('data-restaurant', state.restaurantName);
-      }
-      showToast('Pengaturan restoran berhasil disimpan.');
+      state.settings = res.data || Object.assign({}, state.settings || {}, { name: nameVal, address: addrVal });
+      state.lastFetchedAt.settings = Date.now();
+      syncSettingsInputsFromState(state.settings);
+      applyRestaurantNameToChrome(state.settings.name || nameVal);
+      showToast('Identitas restoran berhasil disimpan.');
     } catch (_err) {
-      setInlineAlert(settingsAlertEl, 'Gangguan jaringan saat menyimpan pengaturan.');
+      setInlineAlert(settingsAlertEl, 'Gangguan jaringan saat menyimpan identitas restoran.');
     } finally {
-      settingsSaveBtn.disabled = false;
+      setButtonLoading(settingsSaveBtn, settingsSaveSpinner, settingsSaveLabel, false, 'Menyimpan...', 'Simpan Identitas');
     }
   });
+
+  if (receiptSettingsFormEl) {
+    receiptSettingsFormEl.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      setInlineAlert(receiptSettingsAlertEl, '');
+      var nameVal = receiptSetNameInput.value.trim();
+      var addrVal = receiptSetAddressInput.value.trim();
+      var noteVal = setReceiptNoteInput.value.trim();
+      if (!nameVal) {
+        setInlineAlert(receiptSettingsAlertEl, 'Nama restoran wajib diisi.');
+        receiptSetNameInput.focus();
+        return;
+      }
+      if (nameVal.length > 120) {
+        setInlineAlert(receiptSettingsAlertEl, 'Nama restoran maksimal 120 karakter.');
+        receiptSetNameInput.focus();
+        return;
+      }
+      if (addrVal.length > 255) {
+        setInlineAlert(receiptSettingsAlertEl, 'Alamat restoran maksimal 255 karakter.');
+        receiptSetAddressInput.focus();
+        return;
+      }
+      if (noteVal.length > 255) {
+        setInlineAlert(receiptSettingsAlertEl, 'Catatan kaki struk maksimal 255 karakter.');
+        setReceiptNoteInput.focus();
+        return;
+      }
+      setButtonLoading(
+        receiptSettingsSaveBtn,
+        receiptSaveSpinner,
+        receiptSaveLabel,
+        true,
+        'Menyimpan...',
+        'Simpan Pengaturan Struk'
+      );
+      try {
+        var res = await window.RestoApi.post('/api/admin/settings', {
+          name: nameVal,
+          address: addrVal,
+          receipt_note: noteVal,
+        });
+        if (!res.ok) {
+          if (res.status === 401) { redirectToLogin(); return; }
+          setInlineAlert(receiptSettingsAlertEl, res.error || 'Gagal menyimpan pengaturan struk.');
+          return;
+        }
+        state.settings = res.data || Object.assign({}, state.settings || {}, {
+          name: nameVal,
+          address: addrVal,
+          receipt_note: noteVal,
+        });
+        state.lastFetchedAt.settings = Date.now();
+        syncSettingsInputsFromState(state.settings);
+        applyRestaurantNameToChrome(state.settings.name || nameVal);
+        showToast('Pengaturan struk berhasil disimpan.');
+      } catch (_err) {
+        setInlineAlert(receiptSettingsAlertEl, 'Gangguan jaringan saat menyimpan pengaturan struk.');
+      } finally {
+        setButtonLoading(
+          receiptSettingsSaveBtn,
+          receiptSaveSpinner,
+          receiptSaveLabel,
+          false,
+          'Menyimpan...',
+          'Simpan Pengaturan Struk'
+        );
+      }
+    });
+  }
 
   profileFormEl.addEventListener('submit', async function (event) {
     event.preventDefault();
     setInlineAlert(profileAlertEl, '');
-    profileSaveBtn.disabled = true;
+    var nextName = profNameInput.value.trim();
+    if (!nextName) {
+      setInlineAlert(profileAlertEl, 'Nama tampilan wajib diisi.');
+      profNameInput.focus();
+      return;
+    }
+    if (nextName.length > 100) {
+      setInlineAlert(profileAlertEl, 'Nama tampilan maksimal 100 karakter.');
+      profNameInput.focus();
+      return;
+    }
+    setButtonLoading(profileSaveBtn, profileSaveSpinner, profileSaveLabel, true, 'Menyimpan...', 'Simpan Profil');
     try {
       var res = await window.RestoApi.post('/api/admin/profile', {
-        name: profNameInput.value.trim(),
+        name: nextName,
       });
       if (!res.ok) {
         if (res.status === 401) { redirectToLogin(); return; }
@@ -4054,6 +4645,7 @@
       }
       if (res.data && res.data.name) {
         var updatedName = String(res.data.name);
+        profNameInput.value = updatedName;
         sidebarUserNameEl.textContent = updatedName;
         if (topbarProfileBtn) {
           var parts = updatedName.trim().split(/\s+/).slice(0, 2);
@@ -4061,19 +4653,35 @@
           var spanEl = topbarProfileBtn.querySelector('span');
           if (spanEl) spanEl.textContent = initials;
         }
+        renderReceiptPreview();
       }
       showToast('Profil Anda berhasil diperbarui.');
     } catch (_err) {
       setInlineAlert(profileAlertEl, 'Gangguan jaringan saat menyimpan profil.');
     } finally {
-      profileSaveBtn.disabled = false;
+      setButtonLoading(profileSaveBtn, profileSaveSpinner, profileSaveLabel, false, 'Menyimpan...', 'Simpan Profil');
     }
   });
 
   passwordFormEl.addEventListener('submit', async function (event) {
     event.preventDefault();
     setInlineAlert(passwordAlertEl, '');
-    passwordSaveBtn.disabled = true;
+    if (!pwOldInput.value) {
+      setInlineAlert(passwordAlertEl, 'Password lama wajib diisi.');
+      pwOldInput.focus();
+      return;
+    }
+    if (pwNewInput.value.length < 8) {
+      setInlineAlert(passwordAlertEl, 'Password baru minimal 8 karakter.');
+      pwNewInput.focus();
+      return;
+    }
+    if (pwNewInput.value !== pwConfirmInput.value) {
+      setInlineAlert(passwordAlertEl, 'Konfirmasi password baru tidak cocok.');
+      pwConfirmInput.focus();
+      return;
+    }
+    setButtonLoading(passwordSaveBtn, passwordSaveSpinner, passwordSaveLabel, true, 'Menyimpan...', 'Ubah Password');
     try {
       var res = await window.RestoApi.post('/api/admin/profile/password', {
         old_password: pwOldInput.value,
@@ -4092,7 +4700,7 @@
     } catch (_err) {
       setInlineAlert(passwordAlertEl, 'Gangguan jaringan saat mengubah password.');
     } finally {
-      passwordSaveBtn.disabled = false;
+      setButtonLoading(passwordSaveBtn, passwordSaveSpinner, passwordSaveLabel, false, 'Menyimpan...', 'Ubah Password');
     }
   });
 
@@ -4207,6 +4815,7 @@
   initTheme();
   initSidebarCollapse();
   initViewModes();
+  switchSettingsCategory(readSavedSettingsCategory());
   var initialTab = readTabFromHash();
   switchTab(initialTab, { skipFetch: true, skipHash: true });
   loadActiveTabData(false, true);

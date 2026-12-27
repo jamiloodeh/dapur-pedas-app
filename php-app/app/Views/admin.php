@@ -839,64 +839,265 @@ $safeInitials = Security::e($userInitials !== '' ? $userInitials : 'A');
                     <strong>Memuat pengaturan...</strong>
                 </div>
 
-                <div id="settings-content" class="settings-grid" hidden>
-                    <article class="panel-card">
-                        <h2 class="card-section-title">Identitas Restoran &amp; Struk</h2>
-                        <form id="settings-form" class="form-stack" novalidate>
-                            <div id="settings-alert" class="alert alert-error" role="alert" hidden></div>
-                            <label class="field-group">
-                                <span class="field-label">Nama restoran</span>
-                                <input type="text" id="set-name" class="input-control" maxlength="120" required>
-                            </label>
-                            <label class="field-group">
-                                <span class="field-label">Alamat restoran</span>
-                                <textarea id="set-address" class="input-control textarea-control" rows="3"></textarea>
-                            </label>
-                            <label class="field-group">
-                                <span class="field-label">Catatan kaki struk</span>
-                                <textarea id="set-receipt-note" class="input-control textarea-control"
-                                    rows="2"></textarea>
-                            </label>
-                            <button type="submit" id="settings-save-btn" class="btn btn-primary">Simpan
-                                Pengaturan</button>
-                        </form>
-                    </article>
+                <div id="settings-content" class="settings-shell" hidden>
+                    <nav class="settings-nav panel-card" role="tablist" aria-label="Kategori pengaturan">
+                        <button type="button" id="set-tab-restoran" class="settings-cat-btn is-active" role="tab"
+                            aria-selected="true" aria-controls="settings-cat-restoran" data-settings-cat="restoran">
+                            <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>
+                                <polyline points="9 22 9 12 15 12 15 22"></polyline>
+                            </svg>
+                            <span>Restoran</span>
+                        </button>
+                        <button type="button" id="set-tab-struk" class="settings-cat-btn" role="tab"
+                            aria-selected="false" aria-controls="settings-cat-struk" data-settings-cat="struk">
+                            <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"></path>
+                                <path d="M8 8h8M8 12h8M8 16h5"></path>
+                            </svg>
+                            <span>Struk</span>
+                        </button>
+                        <button type="button" id="set-tab-akun" class="settings-cat-btn" role="tab"
+                            aria-selected="false" aria-controls="settings-cat-akun" data-settings-cat="akun">
+                            <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="12" cy="7" r="4"></circle>
+                            </svg>
+                            <span>Akun Saya</span>
+                        </button>
+                    </nav>
 
-                    <article class="panel-card">
-                        <h2 class="card-section-title">Profil Saya</h2>
-                        <form id="profile-form" class="form-stack" novalidate>
-                            <div id="profile-alert" class="alert alert-error" role="alert" hidden></div>
-                            <label class="field-group">
-                                <span class="field-label">Nama tampilan</span>
-                                <input type="text" id="prof-name" class="input-control" maxlength="100"
-                                    value="<?= $safeUserName ?>" required>
-                            </label>
-                            <button type="submit" id="profile-save-btn" class="btn btn-primary">Simpan Profil</button>
-                        </form>
-                    </article>
+                    <div class="settings-panels">
+                        <!-- KATEGORI 1: RESTORAN -->
+                        <div id="settings-cat-restoran" class="settings-cat-panel" role="tabpanel"
+                            aria-labelledby="set-tab-restoran">
+                            <article class="panel-card settings-card">
+                                <div class="settings-card-head">
+                                    <div>
+                                        <h2 class="card-section-title">Logo Restoran</h2>
+                                        <p class="settings-card-desc">Logo ditampilkan pada struk pembayaran Kasir. Format JPG, PNG, atau WebP (maks. 2 MB).</p>
+                                    </div>
+                                </div>
+                                <div id="logo-alert" class="alert alert-error" role="alert" hidden></div>
+                                <div class="logo-manager">
+                                    <div id="logo-preview-frame" class="logo-preview-frame">
+                                        <img id="logo-preview-img" class="logo-preview-img" alt="Pratinjau logo restoran" hidden>
+                                        <span id="logo-preview-empty" class="logo-preview-empty">
+                                            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24">
+                                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                                                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                                                <polyline points="21 15 16 10 5 21"></polyline>
+                                            </svg>
+                                            <span>Belum ada logo</span>
+                                        </span>
+                                    </div>
+                                    <div class="logo-manager-body">
+                                        <input type="file" id="logo-file-input" class="visually-hidden"
+                                            accept="image/jpeg,image/png,image/webp">
+                                        <p id="logo-file-meta" class="logo-file-meta">Belum ada file logo tersimpan.</p>
+                                        <div class="logo-actions">
+                                            <label for="logo-file-input" class="btn btn-secondary btn-sm logo-pick-btn">
+                                                <svg class="icon icon-sm" aria-hidden="true" viewBox="0 0 24 24">
+                                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                                    <polyline points="17 8 12 3 7 8"></polyline>
+                                                    <line x1="12" y1="3" x2="12" y2="15"></line>
+                                                </svg>
+                                                <span id="logo-pick-label">Pilih Logo</span>
+                                            </label>
+                                            <button type="button" id="logo-upload-btn" class="btn btn-primary btn-sm" disabled>
+                                                <span id="logo-upload-spinner" class="spinner spinner-sm" aria-hidden="true" hidden></span>
+                                                <span id="logo-upload-label">Simpan Logo</span>
+                                            </button>
+                                            <button type="button" id="logo-cancel-pick-btn" class="btn btn-secondary btn-sm" hidden>Batal pilih</button>
+                                            <button type="button" id="logo-delete-btn" class="btn btn-danger btn-sm" hidden>Hapus Logo</button>
+                                        </div>
+                                        <p class="field-hint">Perubahan logo baru akan diterapkan ke struk setelah Anda menekan Simpan Logo.</p>
+                                    </div>
+                                </div>
+                            </article>
 
-                    <article class="panel-card">
-                        <h2 class="card-section-title">Ganti Password Saya</h2>
-                        <form id="password-form" class="form-stack" novalidate>
-                            <div id="password-alert" class="alert alert-error" role="alert" hidden></div>
-                            <label class="field-group">
-                                <span class="field-label">Password lama</span>
-                                <input type="password" id="pw-old" class="input-control" autocomplete="current-password"
-                                    required>
-                            </label>
-                            <label class="field-group">
-                                <span class="field-label">Password baru</span>
-                                <input type="password" id="pw-new" class="input-control" autocomplete="new-password"
-                                    required>
-                            </label>
-                            <label class="field-group">
-                                <span class="field-label">Konfirmasi password baru</span>
-                                <input type="password" id="pw-confirm" class="input-control" autocomplete="new-password"
-                                    required>
-                            </label>
-                            <button type="submit" id="password-save-btn" class="btn btn-primary">Ubah Password</button>
-                        </form>
-                    </article>
+                            <article class="panel-card settings-card">
+                                <div class="settings-card-head">
+                                    <div>
+                                        <h2 class="card-section-title">Identitas Restoran</h2>
+                                        <p class="settings-card-desc">Nama dan alamat utama restoran yang digunakan di seluruh aplikasi dan struk pembayaran.</p>
+                                    </div>
+                                </div>
+                                <form id="settings-form" class="form-stack" novalidate>
+                                    <div id="settings-alert" class="alert alert-error" role="alert" hidden></div>
+                                    <label class="field-group">
+                                        <span class="field-label-row">
+                                            <span class="field-label">Nama restoran</span>
+                                            <span id="set-name-count" class="char-count tabular-nums">0/120</span>
+                                        </span>
+                                        <input type="text" id="set-name" class="input-control" maxlength="120" required
+                                            placeholder="Contoh: Dapur Pedas">
+                                    </label>
+                                    <label class="field-group">
+                                        <span class="field-label-row">
+                                            <span class="field-label">Alamat restoran</span>
+                                            <span id="set-address-count" class="char-count tabular-nums">0/255</span>
+                                        </span>
+                                        <textarea id="set-address" class="input-control textarea-control" rows="3"
+                                            maxlength="255" placeholder="Masukkan alamat lengkap restoran"></textarea>
+                                    </label>
+                                    <div class="settings-form-actions">
+                                        <button type="submit" id="settings-save-btn" class="btn btn-primary">
+                                            <span id="settings-save-spinner" class="spinner spinner-sm" aria-hidden="true" hidden></span>
+                                            <span id="settings-save-label">Simpan Identitas</span>
+                                        </button>
+                                    </div>
+                                </form>
+                            </article>
+                        </div>
+
+                        <!-- KATEGORI 2: STRUK -->
+                        <div id="settings-cat-struk" class="settings-cat-panel" role="tabpanel"
+                            aria-labelledby="set-tab-struk" hidden>
+                            <div class="struk-layout">
+                                <article class="panel-card settings-card">
+                                    <div class="settings-card-head">
+                                        <div>
+                                            <h2 class="card-section-title">Pengaturan Struk</h2>
+                                            <p class="settings-card-desc">Sesuaikan informasi yang tercetak pada struk thermal 80 mm di Kasir.</p>
+                                        </div>
+                                    </div>
+                                    <form id="receipt-settings-form" class="form-stack" novalidate>
+                                        <div id="receipt-settings-alert" class="alert alert-error" role="alert" hidden></div>
+
+                                        <div class="field-group">
+                                            <span class="field-label">Logo pada struk</span>
+                                            <div class="receipt-logo-row">
+                                                <div id="receipt-logo-thumb-wrap" class="receipt-logo-thumb-wrap">
+                                                    <img id="receipt-logo-thumb" class="receipt-logo-thumb" alt="Logo struk" hidden>
+                                                    <span id="receipt-logo-thumb-empty" class="receipt-logo-thumb-empty">—</span>
+                                                </div>
+                                                <div class="receipt-logo-info">
+                                                    <span id="receipt-logo-status" class="field-hint">Menggunakan logo dari kategori Restoran.</span>
+                                                    <button type="button" id="receipt-manage-logo-btn" class="btn btn-secondary btn-sm">Kelola Logo</button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <label class="field-group">
+                                            <span class="field-label-row">
+                                                <span class="field-label">Nama restoran</span>
+                                                <span id="receipt-set-name-count" class="char-count tabular-nums">0/120</span>
+                                            </span>
+                                            <input type="text" id="receipt-set-name" class="input-control" maxlength="120" required
+                                                placeholder="Contoh: Dapur Pedas">
+                                        </label>
+
+                                        <label class="field-group">
+                                            <span class="field-label-row">
+                                                <span class="field-label">Alamat restoran</span>
+                                                <span id="receipt-set-address-count" class="char-count tabular-nums">0/255</span>
+                                            </span>
+                                            <textarea id="receipt-set-address" class="input-control textarea-control" rows="2"
+                                                maxlength="255" placeholder="Masukkan alamat lengkap restoran"></textarea>
+                                        </label>
+
+                                        <label class="field-group">
+                                            <span class="field-label-row">
+                                                <span class="field-label">Catatan kaki struk</span>
+                                                <span id="set-receipt-note-count" class="char-count tabular-nums">0/255</span>
+                                            </span>
+                                            <textarea id="set-receipt-note" class="input-control textarea-control" rows="3"
+                                                maxlength="255" placeholder="Contoh: Terima kasih telah berkunjung!"></textarea>
+                                        </label>
+
+                                        <div class="settings-form-actions">
+                                            <button type="submit" id="receipt-settings-save-btn" class="btn btn-primary">
+                                                <span id="receipt-save-spinner" class="spinner spinner-sm" aria-hidden="true" hidden></span>
+                                                <span id="receipt-save-label">Simpan Pengaturan Struk</span>
+                                            </button>
+                                        </div>
+                                    </form>
+                                </article>
+
+                                <article class="panel-card settings-card receipt-preview-card">
+                                    <div class="settings-card-head">
+                                        <div>
+                                            <h2 class="card-section-title">Pratinjau Struk 80 mm</h2>
+                                            <p class="settings-card-desc">Diperbarui langsung saat Anda mengubah data formulir.</p>
+                                        </div>
+                                        <span class="preview-badge">PRATINJAU</span>
+                                    </div>
+                                    <div class="receipt-preview-stage">
+                                        <div id="receipt-preview-sheet" class="receipt-sheet receipt-preview-sheet"
+                                            aria-label="Pratinjau struk pembayaran 80 mm"></div>
+                                    </div>
+                                    <p class="field-hint receipt-preview-note">Data contoh hanya untuk pratinjau. Tidak ada transaksi yang dibuat atau disimpan ke database.</p>
+                                </article>
+                            </div>
+                        </div>
+
+                        <!-- KATEGORI 3: AKUN SAYA -->
+                        <div id="settings-cat-akun" class="settings-cat-panel" role="tabpanel"
+                            aria-labelledby="set-tab-akun" hidden>
+                            <div class="settings-account-grid">
+                                <article class="panel-card settings-card">
+                                    <div class="settings-card-head">
+                                        <div>
+                                            <h2 class="card-section-title">Profil Saya</h2>
+                                            <p class="settings-card-desc">Perbarui nama tampilan akun <?= $safeUserRole ?> yang sedang login.</p>
+                                        </div>
+                                    </div>
+                                    <form id="profile-form" class="form-stack" novalidate>
+                                        <div id="profile-alert" class="alert alert-error" role="alert" hidden></div>
+                                        <label class="field-group">
+                                            <span class="field-label">Nama tampilan</span>
+                                            <input type="text" id="prof-name" class="input-control" maxlength="100"
+                                                value="<?= $safeUserName ?>" required>
+                                        </label>
+                                        <div class="field-group">
+                                            <span class="field-label">Peran akun</span>
+                                            <input type="text" class="input-control" value="<?= $safeUserRole ?>" disabled readonly>
+                                        </div>
+                                        <div class="settings-form-actions">
+                                            <button type="submit" id="profile-save-btn" class="btn btn-primary">
+                                                <span id="profile-save-spinner" class="spinner spinner-sm" aria-hidden="true" hidden></span>
+                                                <span id="profile-save-label">Simpan Profil</span>
+                                            </button>
+                                        </div>
+                                    </form>
+                                </article>
+
+                                <article class="panel-card settings-card">
+                                    <div class="settings-card-head">
+                                        <div>
+                                            <h2 class="card-section-title">Ganti Password Saya</h2>
+                                            <p class="settings-card-desc">Gunakan password baru minimal 8 karakter yang sulit ditebak.</p>
+                                        </div>
+                                    </div>
+                                    <form id="password-form" class="form-stack" novalidate>
+                                        <div id="password-alert" class="alert alert-error" role="alert" hidden></div>
+                                        <label class="field-group">
+                                            <span class="field-label">Password lama</span>
+                                            <input type="password" id="pw-old" class="input-control" autocomplete="current-password"
+                                                required>
+                                        </label>
+                                        <label class="field-group">
+                                            <span class="field-label">Password baru</span>
+                                            <input type="password" id="pw-new" class="input-control" autocomplete="new-password"
+                                                minlength="8" required>
+                                        </label>
+                                        <label class="field-group">
+                                            <span class="field-label">Konfirmasi password baru</span>
+                                            <input type="password" id="pw-confirm" class="input-control" autocomplete="new-password"
+                                                minlength="8" required>
+                                        </label>
+                                        <div class="settings-form-actions">
+                                            <button type="submit" id="password-save-btn" class="btn btn-primary">
+                                                <span id="password-save-spinner" class="spinner spinner-sm" aria-hidden="true" hidden></span>
+                                                <span id="password-save-label">Ubah Password</span>
+                                            </button>
+                                        </div>
+                                    </form>
+                                </article>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </section>
 

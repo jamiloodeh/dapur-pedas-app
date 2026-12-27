@@ -206,6 +206,12 @@ return static function (string $method, string $path, array $appConfig): never {
     if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && $normalizedPath === '/api/admin/settings') {
         $adminController->updateSettings();
     }
+    if ($method === 'POST' && $normalizedPath === '/api/admin/settings/logo') {
+        $adminController->uploadRestaurantLogo();
+    }
+    if ($method === 'DELETE' && $normalizedPath === '/api/admin/settings/logo') {
+        $adminController->deleteRestaurantLogo();
+    }
     if (in_array($method, ['POST', 'PUT', 'PATCH'], true) && $normalizedPath === '/api/admin/profile') {
         $adminController->updateOwnProfile();
     }

@@ -3644,8 +3644,485 @@ body.admin-app[data-theme="dark"] .dash-cal-day.is-selected {
   .dash-period-btn,
   .dash-cal-day,
   .topbar-avatar-btn,
-  .dash-icon-circle {
+  .dash-icon-circle,
+  .settings-cat-btn {
     transition: none !important;
   }
 }
+
+/* ================= CATEGORIZED ADMIN SETTINGS ================= */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.spinner-sm {
+  width: 15px;
+  height: 15px;
+  border-width: 2px;
+}
+
+.settings-shell {
+  display: grid;
+  grid-template-columns: 230px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.panel-card.settings-nav {
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+}
+
+.settings-cat-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-btn);
+  background: transparent;
+  color: var(--mute);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--motion), color var(--motion), border-color var(--motion);
+}
+
+.settings-cat-btn:hover {
+  color: var(--ink);
+  background-color: var(--card-subtle);
+}
+
+.settings-cat-btn.is-active {
+  background-color: var(--navy);
+  color: #ffffff;
+  border-color: var(--navy);
+  box-shadow: 0 1px 2px rgba(23, 25, 35, 0.14);
+}
+
+body.admin-app[data-theme="dark"] .settings-cat-btn.is-active {
+  background-color: rgba(8, 176, 199, 0.16);
+  color: #7ee8f7;
+  border-color: rgba(8, 176, 199, 0.5);
+}
+
+.settings-cat-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.settings-panels {
+  min-width: 0;
+}
+
+.settings-cat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.settings-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-card-head .card-section-title {
+  margin: 0 0 3px;
+}
+
+.settings-card-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mute);
+  line-height: 1.45;
+}
+
+.field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.char-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.char-count.is-near-limit {
+  color: var(--warn-text);
+}
+
+.char-count.is-at-limit {
+  color: var(--err-text);
+}
+
+.field-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--mute);
+  line-height: 1.4;
+}
+
+.settings-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.settings-form-actions .btn {
+  min-width: 170px;
+}
+
+/* Logo Manager */
+.logo-manager {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.logo-preview-frame {
+  width: 112px;
+  height: 112px;
+  flex-shrink: 0;
+  border-radius: var(--r-input);
+  border: 1px dashed var(--line-strong);
+  background-color: var(--card-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  overflow: hidden;
+}
+
+.logo-preview-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.logo-preview-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  text-align: center;
+}
+
+.logo-manager-body {
+  flex: 1 1 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.logo-file-meta {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.logo-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.logo-pick-btn {
+  cursor: pointer;
+}
+
+/* Receipt Settings & Live Thermal 80 mm Preview */
+.struk-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  gap: 16px;
+  align-items: start;
+}
+
+.receipt-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--line);
+  background-color: var(--card-subtle);
+}
+
+.receipt-logo-thumb-wrap {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background-color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  overflow: hidden;
+}
+
+.receipt-logo-thumb {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.receipt-logo-thumb-empty {
+  font-size: 14px;
+  font-weight: 700;
+  color: #6b7280;
+}
+
+.receipt-logo-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.preview-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cyan-border);
+  background-color: var(--cyan-bg);
+  color: var(--cyan-text);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.receipt-preview-stage {
+  display: flex;
+  justify-content: center;
+  padding: 16px 12px;
+  border-radius: var(--r-input);
+  background-color: var(--bg);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+/* Matches Kasir thermal 80 mm receipt style (kasir.css) */
+.receipt-sheet.receipt-preview-sheet {
+  width: 100%;
+  max-width: 302px;
+  background-color: #ffffff;
+  color: #171923;
+  border: 1px solid #dde2e8;
+  border-radius: var(--r-input);
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 2px 10px rgba(23, 25, 35, 0.08);
+  word-break: break-word;
+}
+
+.receipt-preview-ribbon {
+  align-self: center;
+  padding: 2px 8px;
+  border: 1px dashed #08b0c7;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #0c5663;
+  background-color: #dcf6fa;
+}
+
+.receipt-preview-sheet .receipt-head {
+  text-align: center;
+  border-bottom: 1px dashed #171923;
+  padding-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.receipt-preview-sheet .receipt-logo {
+  max-width: 72px;
+  max-height: 72px;
+  object-fit: contain;
+  margin-bottom: 4px;
+}
+
+.receipt-preview-sheet .receipt-store-name {
+  margin: 0;
+  font-family: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  font-weight: 800;
+  color: #171923;
+}
+
+.receipt-preview-sheet .receipt-store-addr {
+  margin: 0;
+  font-size: 11px;
+  color: #4a5060;
+  white-space: pre-line;
+}
+
+.receipt-preview-sheet .receipt-meta,
+.receipt-preview-sheet .receipt-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 9px;
+  border-bottom: 1px dashed #171923;
+}
+
+.receipt-preview-sheet .receipt-items {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-bottom: 9px;
+  border-bottom: 1px dashed #171923;
+}
+
+.receipt-preview-sheet .receipt-item-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.receipt-preview-sheet .receipt-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.receipt-preview-sheet .receipt-line-sub {
+  font-size: 10.5px;
+  color: #4a5060;
+}
+
+.receipt-preview-sheet .receipt-grand-total {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.receipt-preview-sheet .receipt-note {
+  margin: 2px 0 0;
+  text-align: center;
+  font-size: 11px;
+  color: #4a5060;
+  white-space: pre-line;
+}
+
+.receipt-preview-note {
+  text-align: center;
+}
+
+/* Account Grid */
+.settings-account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+/* Responsive */
+@media (max-width: 1160px) {
+  .struk-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-account-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 959px) {
+  .settings-shell {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .panel-card.settings-nav {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .panel-card.settings-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-cat-btn {
+    width: auto;
+    flex: 1 0 auto;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 16px;
+  }
+}
+
+@media (max-width: 559px) {
+  .logo-manager {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .settings-form-actions .btn {
+    width: 100%;
+  }
+
+  .receipt-preview-stage {
+    padding: 12px 8px;
+  }
+}
+
 

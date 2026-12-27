@@ -205,11 +205,54 @@ final class AdminController
         $this->guard(fn (): array => $this->admin->updateSettings($input));
     }
 
+    public function uploadRestaurantLogo(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+
+        if (
+            !isset($_FILES['logo'])
+            || !is_array($_FILES['logo'])
+            || (int) ($_FILES['logo']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
+        ) {
+            Response::json(['ok' => false, 'error' => 'Pilih file logo terlebih dahulu.'], 422);
+        }
+
+        $upload = Upload::saveRestaurantLogo($_FILES['logo']);
+        if (!$upload['ok'] || !isset($upload['path'])) {
+            Response::json(['ok' => false, 'error' => $upload['error'] ?? 'Upload logo gagal.'], 422);
+        }
+
+        $newPath = (string) $upload['path'];
+        $this->guard(function () use ($newPath): array {
+            try {
+                return $this->admin->replaceRestaurantLogo($newPath);
+            } catch (\Throwable $e) {
+                Upload::deleteRestaurantLogo($newPath);
+                throw $e;
+            }
+        });
+    }
+
+    public function deleteRestaurantLogo(): never
+    {
+        $this->auth->requireRole([User::ROLE_ADMIN]);
+        $this->readInputAndVerifyCsrf();
+        $this->guard(fn (): array => $this->admin->removeRestaurantLogo());
+    }
+
     public function updateOwnProfile(): never
     {
         $user = $this->auth->requireRole([User::ROLE_ADMIN]);
         $input = $this->readInputAndVerifyCsrf();
-        $this->guard(fn (): array => $this->admin->updateOwnProfile((int) $user['id'], (string) ($input['name'] ?? '')));
+        $userId = (int) $user['id'];
+        $this->guard(function () use ($userId, $input): array {
+            $result = $this->admin->updateOwnProfile($userId, (string) ($input['name'] ?? ''));
+            if (!empty($result['ok']) && isset($result['data']['name'])) {
+                $this->auth->refreshCurrentUserName($userId, (string) $result['data']['name']);
+            }
+            return $result;
+        });
     }
 
     public function changeOwnPassword(): never

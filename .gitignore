@@ -5,3 +5,4 @@ php-app/storage/rate_limits/*.json
 
 php-app/storage/rate_limits/orders/
 php-app/public/assets/images/menus/
+php-app/public/assets/images/logo/

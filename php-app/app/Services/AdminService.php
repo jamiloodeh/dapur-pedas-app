@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Helpers\Security;
+use App\Helpers\Upload;
 use App\Models\User;
 use App\Repositories\Contracts\CatalogRepositoryInterface;
 use App\Repositories\Contracts\SettingsRepositoryInterface;
@@ -463,19 +464,94 @@ final class AdminService
      */
     public function updateSettings(array $input): array
     {
-        $name = trim((string) ($input['name'] ?? ''));
-        $address = trim((string) ($input['address'] ?? ''));
-        $receiptNote = trim((string) ($input['receipt_note'] ?? ''));
+        $existing = $this->settings->getRestaurantSettings();
+        $payload = [];
 
-        if ($name === '' || mb_strlen($name, 'UTF-8') > 120) {
-            return ['ok' => false, 'status' => 422, 'error' => 'Nama restoran wajib diisi.'];
+        if (array_key_exists('name', $input) || $existing === null) {
+            $name = trim((string) ($input['name'] ?? ($existing['name'] ?? '')));
+            if ($name === '') {
+                return ['ok' => false, 'status' => 422, 'error' => 'Nama restoran wajib diisi.'];
+            }
+            if (mb_strlen($name, 'UTF-8') > 120) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Nama restoran maksimal 120 karakter.'];
+            }
+            $payload['name'] = $name;
         }
 
-        $updated = $this->settings->updateRestaurantSettings([
-            'name' => $name,
-            'address' => $address,
-            'receipt_note' => $receiptNote,
-        ]);
+        if (array_key_exists('address', $input)) {
+            $address = trim((string) ($input['address'] ?? ''));
+            if (mb_strlen($address, 'UTF-8') > 255) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Alamat restoran maksimal 255 karakter.'];
+            }
+            $payload['address'] = $address;
+        }
+
+        if (array_key_exists('receipt_note', $input)) {
+            $receiptNote = trim((string) ($input['receipt_note'] ?? ''));
+            if (mb_strlen($receiptNote, 'UTF-8') > 255) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Catatan kaki struk maksimal 255 karakter.'];
+            }
+            $payload['receipt_note'] = $receiptNote;
+        }
+
+        if ($payload === []) {
+            return ['ok' => true, 'status' => 200, 'data' => $this->getSettings()];
+        }
+
+        $updated = $this->settings->updateRestaurantSettings($payload);
+
+        return ['ok' => true, 'status' => 200, 'data' => $updated];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function replaceRestaurantLogo(string $newLogoPath): array
+    {
+        $cleanNewPath = trim($newLogoPath);
+        if (preg_match('#^/assets/images/logo/[a-f0-9]{32}\.(?:jpg|png|webp)$#', $cleanNewPath) !== 1) {
+            return ['ok' => false, 'status' => 422, 'error' => 'Path logo tidak valid.'];
+        }
+
+        $existing = $this->settings->getRestaurantSettings();
+        $oldLogoPath = $existing !== null && isset($existing['logo_path']) ? (string) $existing['logo_path'] : null;
+
+        $payload = ['logo_path' => $cleanNewPath];
+        if ($existing === null) {
+            $payload['name'] = 'Dapur Pedas';
+            $payload['address'] = '';
+            $payload['receipt_note'] = '';
+        }
+
+        try {
+            $updated = $this->settings->updateRestaurantSettings($payload);
+        } catch (\Throwable $e) {
+            Upload::deleteRestaurantLogo($cleanNewPath);
+            throw $e;
+        }
+
+        if ($oldLogoPath !== null && $oldLogoPath !== '' && $oldLogoPath !== $cleanNewPath) {
+            Upload::deleteRestaurantLogo($oldLogoPath);
+        }
+
+        return ['ok' => true, 'status' => 200, 'data' => $updated];
+    }
+
+    /** @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string} */
+    public function removeRestaurantLogo(): array
+    {
+        $existing = $this->settings->getRestaurantSettings();
+        if ($existing === null) {
+            return ['ok' => true, 'status' => 200, 'data' => $this->getSettings()];
+        }
+
+        $oldLogoPath = isset($existing['logo_path']) && $existing['logo_path'] !== ''
+            ? (string) $existing['logo_path']
+            : null;
+
+        $updated = $this->settings->updateRestaurantSettings(['logo_path' => null]);
+
+        if ($oldLogoPath !== null) {
+            Upload::deleteRestaurantLogo($oldLogoPath);
+        }
 
         return ['ok' => true, 'status' => 200, 'data' => $updated];
     }
