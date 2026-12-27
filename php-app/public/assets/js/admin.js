@@ -27,6 +27,8 @@
     door: 'M10 12h.01M18 20V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v14M2 20h20',
     check: 'M20 6 9 17l-5-5',
     image: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 9a2 2 0 1 0 4 0a2 2 0 1 0-4 0M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21',
+    mapPin: 'M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0M12 10m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0',
+    receipt: 'M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1ZM8 8h8M8 12h8M8 16h5',
   };
 
   var state = {
@@ -3128,6 +3130,42 @@
     return parts.join(' · ');
   }
 
+  function buildTableSessionDetails(session) {
+    if (!session || !Number(session.id)) {
+      return {
+        hasSession: false,
+        text: 'Belum ada sesi aktif',
+        paymentLabel: '',
+        paymentClass: '',
+      };
+    }
+    var orderCount = Number(session.order_count || 0);
+    var unpaidCount = Number(session.unpaid_order_count || 0);
+    var text = 'Sesi #' + Number(session.id) + ' · ' + orderCount + ' pesanan';
+    if (orderCount === 0) {
+      return {
+        hasSession: true,
+        text: text,
+        paymentLabel: session.status === 'Aktif' ? 'Aktif' : 'Ditutup',
+        paymentClass: session.status === 'Aktif' ? 'is-neutral' : 'is-closed',
+      };
+    }
+    if (unpaidCount > 0) {
+      return {
+        hasSession: true,
+        text: text,
+        paymentLabel: 'Belum Lunas',
+        paymentClass: 'is-unpaid',
+      };
+    }
+    return {
+      hasSession: true,
+      text: text,
+      paymentLabel: 'Lunas',
+      paymentClass: 'is-paid',
+    };
+  }
+
   function renderTables() {
     var isList = setGridModeClass(tablesGridEl, 'tables');
     var q = state.tableSearch.trim().toLowerCase();
@@ -3295,40 +3333,70 @@
         }
 
         var wrap = createEl('div', 'rw');
-        var card = createEl('article', 'rk menu rk-meja rk-bg-table');
+        var card = createEl('article', 'rk menu rk-meja rk-bg-table' + (!isActiveFlag ? ' is-inactive' : ''));
 
         var topRow = createEl('div', 'rk-meja-top');
-        topRow.appendChild(buildRkBadge(badgeCls, String(tbl.status || '-')));
+        topRow.appendChild(buildRkBadge(isActiveFlag ? 'rk-badge-ok' : 'rk-badge-off', isActiveFlag ? 'Aktif' : 'Nonaktif'));
         topRow.appendChild(buildRkEditBtn('Edit Meja ' + code, function () { openTableForm(tbl); }));
         card.appendChild(topRow);
 
+        var headBlock = createEl('div', 'rk-meja-head');
+        headBlock.appendChild(createEl('h3', 'rk-meja-title', code));
+        var locLine = createEl('div', 'rk-meja-loc');
+        locLine.appendChild(createIcon(ICONS.mapPin, 'rk-meja-loc-ic'));
+        locLine.appendChild(createEl('span', '', tblLabel));
+        headBlock.appendChild(locLine);
+        card.appendChild(headBlock);
+
         var qrStage = createEl('div', 'rk-qr-stage');
+        var qrFrame = createEl('div', 'rk-qr-frame');
         var qrBox = createEl('div', 'rk-qr');
         qrBox.appendChild(buildQrSvg(tbl.qr_url, 'Kode QR Meja ' + code));
-        qrStage.appendChild(qrBox);
+        qrFrame.appendChild(qrBox);
+        qrFrame.appendChild(createEl('span', 'rk-qr-caption', 'SCAN UNTUK MEMESAN'));
+        qrStage.appendChild(qrFrame);
         card.appendChild(qrStage);
 
         var bd = createEl('div', 'rk-bd');
-        var hd = createEl('div', 'rk-hd');
-        hd.appendChild(createEl('h3', 'ocr', code));
-        bd.appendChild(hd);
-        bd.appendChild(createEl('div', 'rk-ds', tblLabel));
-        bd.appendChild(createEl('div', 'rk-session-meta', sessionSummaryText));
         bd.appendChild(createEl('hr', 'rk-hr'));
 
-        var acRow = createEl('div', 'rk-ac-row');
-        acRow.appendChild(buildRkToggleBtn(isActiveFlag, 'Meja ' + code, function () { toggleTableActive(tbl); }, true));
+        var sDetails = buildTableSessionDetails(session);
+        var sessionRow = createEl('div', 'rk-session-row');
+        sessionRow.appendChild(createIcon(ICONS.receipt, 'rk-session-ic'));
+        sessionRow.appendChild(createEl('span', 'rk-session-text', sDetails.text));
+        if (sDetails.paymentLabel) {
+          sessionRow.appendChild(createEl('span', 'rk-pay-pill ' + sDetails.paymentClass, sDetails.paymentLabel));
+        }
+        bd.appendChild(sessionRow);
+
+        var statusLabelText = hasActiveSession
+          ? 'Meja Aktif'
+          : (!isActiveFlag || tbl.status === 'Nonaktif' ? 'Nonaktif' : 'Tersedia');
+        var statusDotClass = hasActiveSession
+          ? 'is-active'
+          : (!isActiveFlag || tbl.status === 'Nonaktif' ? 'is-off' : 'is-ready');
+
+        var acRow = createEl('div', 'rk-ac-row rk-meja-status-row');
+        var statusChip = createEl('div', 'rk-meja-state');
+        statusChip.appendChild(createEl('span', 'rk-state-dot ' + statusDotClass));
+        statusChip.appendChild(createEl('span', 'rk-state-label', statusLabelText));
+        acRow.appendChild(statusChip);
+
         var acBtns = createEl('div', 'rk-ac-btns');
-        acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.print, 'Cetak QR ' + code, openPrint));
-        acBtns.appendChild(buildRkIconBtn('rk-dl-neutral', ICONS.refresh, 'Buat Ulang QR ' + code, openRegen));
+        acBtns.appendChild(buildRkIconBtn('rk-dl-neutral rk-meja-icbtn', ICONS.print, 'Cetak QR ' + code, openPrint));
+        acBtns.appendChild(buildRkIconBtn('rk-dl-neutral rk-meja-icbtn', ICONS.refresh, 'Regenerasi QR ' + code, openRegen));
         acRow.appendChild(acBtns);
         bd.appendChild(acRow);
+
+        var toggleRow = createEl('div', 'rk-meja-toggle-row');
+        toggleRow.appendChild(buildRkToggleBtn(isActiveFlag, 'Meja ' + code, function () { toggleTableActive(tbl); }, true));
+        bd.appendChild(toggleRow);
 
         if (hasActiveSession) {
           var closeBtn = createEl('button', 'rk-ts');
           closeBtn.type = 'button';
           closeBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
-          closeBtn.appendChild(createEl('span', '', 'Tutup sesi'));
+          closeBtn.appendChild(createEl('span', '', 'Tutup Sesi'));
           closeBtn.addEventListener('click', openCloseSession);
           bd.appendChild(closeBtn);
         } else if (hasClosedSession) {
@@ -3336,7 +3404,7 @@
           reopenBtn.type = 'button';
           reopenBtn.disabled = !canReopen;
           reopenBtn.appendChild(createRkIcon('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5'));
-          reopenBtn.appendChild(createEl('span', '', 'Buka kembali sesi'));
+          reopenBtn.appendChild(createEl('span', '', 'Buka Kembali Sesi'));
           reopenBtn.addEventListener('click', openReopenSession);
           bd.appendChild(reopenBtn);
         } else {
@@ -3344,7 +3412,7 @@
           emptySessionBtn.type = 'button';
           emptySessionBtn.disabled = true;
           emptySessionBtn.appendChild(createRkIcon('M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M4 21h16M14 12h.01'));
-          emptySessionBtn.appendChild(createEl('span', '', 'Tutup sesi'));
+          emptySessionBtn.appendChild(createEl('span', '', 'Tutup Sesi'));
           bd.appendChild(emptySessionBtn);
         }
 
