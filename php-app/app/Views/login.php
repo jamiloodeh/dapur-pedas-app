@@ -30,7 +30,7 @@ $safeCsrf = Security::e($csrfToken ?? '');
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap">
-  <link rel="stylesheet" href="/assets/css/login.css">
+  <link rel="stylesheet" href="/assets/css/login.css?v=<?= is_file(__DIR__ . '/../../public/assets/css/login.css') ? (int) filemtime(__DIR__ . '/../../public/assets/css/login.css') : 1 ?>">
 </head>
 <body class="login-page">
   <main class="lg" aria-labelledby="login-heading">
@@ -177,6 +177,6 @@ $safeCsrf = Security::e($csrfToken ?? '');
   </main>
 
   <script src="/assets/js/api-client.js" defer></script>
-  <script src="/assets/js/login.js" defer></script>
+  <script src="/assets/js/login.js?v=<?= is_file(__DIR__ . '/../../public/assets/js/login.js') ? (int) filemtime(__DIR__ . '/../../public/assets/js/login.js') : 1 ?>" defer></script>
 </body>
 </html>
