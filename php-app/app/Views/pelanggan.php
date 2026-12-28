@@ -218,11 +218,43 @@ $safeQr = Security::e($initialQrToken ?? '');
     refreshingStatus: false,
     customerName: '',
     customerNameError: '',
+    activeSessionId: null,
+    sessionEndedMessage: '',
+    sessionLockedOut: false,
     msg: '',
   };
 
   var readKey = state.qrToken ? 'dp_read_' + state.qrToken.slice(0, 24) : '';
   var cnameKey = state.qrToken ? 'dp_cname_' + state.qrToken.slice(0, 24) : '';
+  var sessKey = state.qrToken ? 'dp_sess_' + state.qrToken.slice(0, 24) : '';
+
+  function normalizeSessionId(val) {
+    if (val === null || val === undefined || val === '') return null;
+    var n = Number(val);
+    if (!Number.isFinite(n) || Math.floor(n) !== n || n <= 0) return null;
+    return n;
+  }
+
+  function readStoredSessionId() {
+    if (!sessKey) return null;
+    try {
+      return normalizeSessionId(sessionStorage.getItem(sessKey));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveActiveSessionId() {
+    if (!sessKey) return;
+    try {
+      if (state.activeSessionId !== null) {
+        sessionStorage.setItem(sessKey, String(state.activeSessionId));
+      } else {
+        sessionStorage.removeItem(sessKey);
+      }
+    } catch (_) {}
+  }
+
   if (readKey) {
     try {
       state.readIds = JSON.parse(localStorage.getItem(readKey) || '{}') || {};
@@ -237,11 +269,16 @@ $safeQr = Security::e($initialQrToken ?? '');
       state.customerName = '';
     }
   }
+  state.activeSessionId = readStoredSessionId();
 
   function saveCustomerName() {
     if (!cnameKey) return;
     try {
-      sessionStorage.setItem(cnameKey, state.customerName);
+      if (state.customerName) {
+        sessionStorage.setItem(cnameKey, state.customerName);
+      } else {
+        sessionStorage.removeItem(cnameKey);
+      }
     } catch (_) {}
   }
 
@@ -250,6 +287,38 @@ $safeQr = Security::e($initialQrToken ?? '');
     try {
       localStorage.setItem(readKey, JSON.stringify(state.readIds));
     } catch (_) {}
+  }
+
+  function clearCustomerSessionState(message, lockOut) {
+    state.orders = [];
+    state.notifications = [];
+    state.cart = [];
+    state.editIndex = null;
+    state.readIds = {};
+    state.customerName = '';
+    state.customerNameError = '';
+    state.orderError = '';
+    state.activeSessionId = null;
+    state.npOpen = false;
+    state.msg = '';
+    state.sessionEndedMessage = String(message || '').trim();
+    if (readKey) {
+      try { localStorage.removeItem(readKey); } catch (_) {}
+    }
+    if (cnameKey) {
+      try { sessionStorage.removeItem(cnameKey); } catch (_) {}
+    }
+    if (sessKey) {
+      try { sessionStorage.removeItem(sessKey); } catch (_) {}
+    }
+    if (lockOut) {
+      state.sessionLockedOut = true;
+      state.table = null;
+      state.tableError = state.sessionEndedMessage;
+      state.page = 'menu';
+    } else {
+      state.page = 'menu';
+    }
   }
 
   var appEl = document.getElementById('app');
@@ -409,7 +478,7 @@ $safeQr = Security::e($initialQrToken ?? '');
     tableCodeEl.textContent = state.table ? 'Meja ' + state.table.table_code : 'Meja —';
     tableStatusEl.textContent = state.table
       ? (state.table.status || 'Tersedia')
-      : (state.loading ? 'Memuat…' : 'Belum terhubung');
+      : (state.sessionLockedOut ? 'Sesi berakhir' : (state.loading ? 'Memuat…' : 'Belum terhubung'));
 
     var unread = state.notifications.filter(function (n) { return !state.readIds[n.id]; }).length;
     var badgeText = unread > 9 ? '9+' : String(unread);
@@ -522,9 +591,24 @@ $safeQr = Security::e($initialQrToken ?? '');
     rootEl.appendChild(el('h1', { style: 'margin: 0; font-size: 28px', text: 'Mau makan apa hari ini?' }));
 
     if (state.tableError) {
-      rootEl.appendChild(el('div', { class: 'c' }, [
-        el('strong', { text: 'Scan QR Meja Diperlukan' }),
+      var errChildren = [
+        el('strong', { text: state.sessionLockedOut ? 'Sesi Meja Telah Berakhir' : 'Scan QR Meja Diperlukan' }),
         el('div', { class: 'm', style: 'margin-top:4px', text: state.tableError }),
+      ];
+      if (state.sessionLockedOut) {
+        errChildren.push(el('div', { class: 'row', style: 'margin-top:10px' }, [
+          el('button', {
+            class: 'b p',
+            type: 'button',
+            onClick: function () { window.location.reload(); },
+          }, [svgEl(IC.Refresh), 'Pindai / Muat Sesi Baru']),
+        ]));
+      }
+      rootEl.appendChild(el('div', { class: 'c', role: 'status' }, errChildren));
+    } else if (state.sessionEndedMessage) {
+      rootEl.appendChild(el('div', { class: 'c', role: 'status' }, [
+        el('strong', { text: 'Sesi Sebelumnya Berakhir' }),
+        el('div', { class: 'm', style: 'margin-top:4px', text: state.sessionEndedMessage }),
       ]));
     }
 
@@ -749,6 +833,7 @@ $safeQr = Security::e($initialQrToken ?? '');
               qty: state.qty,
             };
             state.orderError = '';
+            state.sessionEndedMessage = '';
             if (state.editIndex === null) {
               state.cart.push(line);
               state.page = 'menu';
@@ -997,6 +1082,10 @@ $safeQr = Security::e($initialQrToken ?? '');
       el('h1', { style: 'margin: 0; font-size: 24px', text: 'Status pesanan' }),
     ]));
 
+    if (state.sessionEndedMessage && !state.sessionLockedOut) {
+      rootEl.appendChild(el('div', { class: 'c', role: 'status', text: state.sessionEndedMessage }));
+    }
+
     if (!state.table) {
       rootEl.appendChild(el('div', { class: 'c', text: state.tableError || 'Scan QR meja untuk melihat status pesanan Anda.' }));
       return;
@@ -1131,11 +1220,23 @@ $safeQr = Security::e($initialQrToken ?? '');
         };
       }),
     };
+    if (state.activeSessionId !== null) {
+      payload.session_id = state.activeSessionId;
+    }
 
     try {
       var res = await api.post('/api/public/orders', payload);
       state.sending = false;
       if (!res.ok) {
+        var errCode = res.raw && res.raw.code ? String(res.raw.code) : '';
+        if (res.status === 409 && errCode === 'SESSION_CLOSED') {
+          var closedMsg = res.error || 'Sesi meja sebelumnya telah berakhir. Silakan mulai pesanan baru atau pindai ulang QR meja.';
+          clearCustomerSessionState(closedMsg, false);
+          notifyToast(closedMsg, 'warning');
+          render();
+          await refreshTableOnly();
+          return;
+        }
         var errText = res.error || 'Pesanan gagal dikirim.';
         state.orderError = errText;
         if (res.status === 422 && String(errText).toLowerCase().indexOf('nama customer') !== -1) {
@@ -1148,9 +1249,16 @@ $safeQr = Security::e($initialQrToken ?? '');
         refreshCatalogOnly();
         return;
       }
+      var createdSessId = normalizeSessionId(res.data && res.data.session_id);
+      if (createdSessId !== null) {
+        state.activeSessionId = createdSessId;
+        saveActiveSessionId();
+      }
       state.cart = [];
       state.orderError = '';
       state.customerNameError = '';
+      state.sessionEndedMessage = '';
+      state.sessionLockedOut = false;
       state.page = 'status';
       notifyToast('Pesanan berhasil dikirim ke dapur.', 'success');
       await loadStatusAndNotifs(false);
@@ -1177,10 +1285,25 @@ $safeQr = Security::e($initialQrToken ?? '');
     }
   }
 
+  async function refreshTableOnly() {
+    if (!state.qrToken || state.sessionLockedOut) return;
+    try {
+      var tableRes = await api.get('/api/public/table?qr_token=' + encodeURIComponent(state.qrToken));
+      if (tableRes && tableRes.ok && tableRes.data) {
+        state.table = tableRes.data;
+        state.tableError = '';
+        renderHeaderAndNotifs();
+      }
+    } catch (_) {
+      // Abaikan gangguan jaringan saat menyegarkan status meja.
+    }
+  }
+
   async function loadStatusAndNotifs(isManual) {
-    if (!state.qrToken || state.refreshingStatus) return true;
+    if (!state.qrToken || state.sessionLockedOut || state.refreshingStatus) return true;
     state.refreshingStatus = true;
     var okAll = true;
+    var needTableRefresh = false;
     if (isManual) {
       state.msg = '';
       render();
@@ -1193,23 +1316,49 @@ $safeQr = Security::e($initialQrToken ?? '');
       ]);
       var statusRes = results[0];
       var notifRes = results[1];
-      if (statusRes.ok && Array.isArray(statusRes.data)) {
-        state.orders = statusRes.data;
-      } else {
-        okAll = false;
+
+      var hasServerSession = false;
+      var serverSessionId = null;
+      if (statusRes.ok && statusRes.raw && Object.prototype.hasOwnProperty.call(statusRes.raw, 'active_session_id')) {
+        hasServerSession = true;
+        serverSessionId = normalizeSessionId(statusRes.raw.active_session_id);
+      } else if (notifRes.ok && notifRes.raw && Object.prototype.hasOwnProperty.call(notifRes.raw, 'active_session_id')) {
+        hasServerSession = true;
+        serverSessionId = normalizeSessionId(notifRes.raw.active_session_id);
       }
-      if (notifRes.ok && Array.isArray(notifRes.data)) {
-        state.notifications = notifRes.data;
+
+      if (hasServerSession && state.activeSessionId !== null && serverSessionId === null) {
+        var endedMsg = 'Sesi meja sebelumnya telah berakhir. Silakan mulai pesanan baru atau pindai ulang QR meja.';
+        clearCustomerSessionState(endedMsg, false);
+        notifyToast(endedMsg, 'warning');
+        needTableRefresh = true;
+      } else if (hasServerSession && state.activeSessionId !== null && serverSessionId !== null && serverSessionId !== state.activeSessionId) {
+        var replacedMsg = 'Sesi meja sebelumnya telah berakhir dan meja sudah digunakan sesi baru. Silakan pindai ulang QR meja untuk memulai kembali.';
+        clearCustomerSessionState(replacedMsg, true);
+        notifyToast(replacedMsg, 'warning');
       } else {
-        okAll = false;
-      }
-      if (isManual) {
-        if (!statusRes.ok) {
-          notifyToast(statusRes.error || 'Gagal memuat ulang status pesanan. Data sebelumnya tetap ditampilkan.', 'error');
-        } else if (!notifRes.ok) {
-          notifyToast(notifRes.error || 'Status diperbarui, namun notifikasi gagal dimuat ulang.', 'warning');
+        if (hasServerSession && state.activeSessionId === null && serverSessionId !== null) {
+          state.activeSessionId = serverSessionId;
+          saveActiveSessionId();
+        }
+        if (statusRes.ok && Array.isArray(statusRes.data)) {
+          state.orders = statusRes.data;
         } else {
-          notifyToast('Status pesanan diperbarui.', 'success');
+          okAll = false;
+        }
+        if (notifRes.ok && Array.isArray(notifRes.data)) {
+          state.notifications = notifRes.data;
+        } else {
+          okAll = false;
+        }
+        if (isManual) {
+          if (!statusRes.ok) {
+            notifyToast(statusRes.error || 'Gagal memuat ulang status pesanan. Data sebelumnya tetap ditampilkan.', 'error');
+          } else if (!notifRes.ok) {
+            notifyToast(notifRes.error || 'Status diperbarui, namun notifikasi gagal dimuat ulang.', 'warning');
+          } else {
+            notifyToast('Status pesanan diperbarui.', 'success');
+          }
         }
       }
     } catch (_) {
@@ -1221,12 +1370,16 @@ $safeQr = Security::e($initialQrToken ?? '');
       state.refreshingStatus = false;
       render();
     }
+    if (needTableRefresh) {
+      await refreshTableOnly();
+    }
     return okAll;
   }
 
   var refreshingCatalog = false;
   async function refreshCustomerData() {
     if (state.loading || state.sending || state.refreshingStatus || refreshingCatalog) return true;
+    if (state.sessionLockedOut) return true;
     if (state.page === 'status') {
       if (!state.table) return true;
       return loadStatusAndNotifs(false);
@@ -1252,13 +1405,20 @@ $safeQr = Security::e($initialQrToken ?? '');
       }
       if (res[1]) {
         if (res[1].ok && res[1].data) {
-          state.table = res[1].data;
-          state.tableError = '';
+          var nextSessId = normalizeSessionId(res[1].data.active_session_id);
+          if (state.activeSessionId !== null && nextSessId !== null && nextSessId !== state.activeSessionId) {
+            var replacedOnRefresh = 'Sesi meja sebelumnya telah berakhir dan meja sudah digunakan sesi baru. Silakan pindai ulang QR meja untuk memulai kembali.';
+            clearCustomerSessionState(replacedOnRefresh, true);
+            notifyToast(replacedOnRefresh, 'warning');
+          } else {
+            state.table = res[1].data;
+            state.tableError = '';
+          }
         } else {
           okAll = false;
         }
       }
-      if (state.table) {
+      if (state.table && !state.sessionLockedOut) {
         var stOk = await loadStatusAndNotifs(false);
         if (!stOk) okAll = false;
       } else {
@@ -1274,6 +1434,7 @@ $safeQr = Security::e($initialQrToken ?? '');
 
   async function bootstrap() {
     state.loading = true;
+    var storedSessionId = readStoredSessionId();
     render();
 
     var jobs = [api.get('/api/public/menu')];
@@ -1297,8 +1458,19 @@ $safeQr = Security::e($initialQrToken ?? '');
 
       if (res[1]) {
         if (res[1].ok && res[1].data) {
-          state.table = res[1].data;
-          state.tableError = '';
+          var serverSessionId = normalizeSessionId(res[1].data.active_session_id);
+          if (storedSessionId !== null && serverSessionId === null) {
+            clearCustomerSessionState('Sesi meja sebelumnya telah berakhir. Silakan mulai pesanan baru atau pindai ulang QR meja.', false);
+            state.table = res[1].data;
+            state.tableError = '';
+          } else if (storedSessionId !== null && serverSessionId !== null && storedSessionId !== serverSessionId) {
+            clearCustomerSessionState('Sesi meja sebelumnya telah berakhir dan meja sudah digunakan sesi baru. Silakan pindai ulang QR meja untuk memulai kembali.', true);
+          } else {
+            state.table = res[1].data;
+            state.tableError = '';
+            state.activeSessionId = serverSessionId;
+            saveActiveSessionId();
+          }
         } else {
           state.table = null;
           state.tableError = res[1].error || 'Meja tidak ditemukan atau sedang nonaktif.';
@@ -1311,7 +1483,7 @@ $safeQr = Security::e($initialQrToken ?? '');
     state.loading = false;
     render();
 
-    if (state.table) {
+    if (state.table && !state.sessionLockedOut) {
       await loadStatusAndNotifs();
     }
   }
@@ -1374,6 +1546,31 @@ $safeQr = Security::e($initialQrToken ?? '');
       },
     });
   }
+
+  function canAutoSyncSession() {
+    return Boolean(
+      document.visibilityState === 'visible' &&
+      state.qrToken &&
+      state.table &&
+      !state.sessionLockedOut &&
+      !state.loading &&
+      !state.sending &&
+      !state.refreshingStatus &&
+      !refreshingCatalog
+    );
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (canAutoSyncSession()) {
+      loadStatusAndNotifs(false);
+    }
+  });
+
+  window.setInterval(function () {
+    if (canAutoSyncSession()) {
+      loadStatusAndNotifs(false);
+    }
+  }, 15000);
 
   state.page = readCustomerHash();
   bootstrap();

@@ -49,14 +49,40 @@ final class TestCatalogRepo implements CatalogRepositoryInterface
     public function listMenus(bool $onlyActive = false): array
     {
         $all = [
-            ['id' => 1, 'category_id' => 1, 'name' => 'Mi Pedas Original', 'description' => 'Mi kenyal', 'price_int' => 14000, 'image_path' => null, 'is_active' => true],
-            ['id' => 2, 'category_id' => 2, 'name' => 'Es Teh', 'description' => 'Teh dingin', 'price_int' => 5000, 'image_path' => null, 'is_active' => false],
+            ['id' => 1, 'category_id' => 1, 'name' => 'Mi Pedas Original', 'description' => 'Mi kenyal', 'price_int' => 14000, 'image_path' => null, 'is_active' => true, 'is_sold_out' => false],
+            ['id' => 2, 'category_id' => 2, 'name' => 'Es Teh', 'description' => 'Teh dingin', 'price_int' => 5000, 'image_path' => null, 'is_active' => false, 'is_sold_out' => false],
         ];
         return $onlyActive ? array_values(array_filter($all, static fn (array $m): bool => $m['is_active'])) : $all;
     }
-    public function findMenuById(int $id): ?array { return null; }
+    public function lockMenusByIds(array $menuIds): array
+    {
+        $wanted = array_map('intval', $menuIds);
+        $out = [];
+        foreach ($this->listMenus(false) as $m) {
+            if (in_array((int) $m['id'], $wanted, true)) {
+                $out[(int) $m['id']] = $m;
+            }
+        }
+        return $out;
+    }
+    public function findMenuById(int $id): ?array
+    {
+        foreach ($this->listMenus(false) as $m) {
+            if ((int) $m['id'] === $id) return $m;
+        }
+        return null;
+    }
     public function createMenu(array $data): array { return []; }
     public function updateMenu(int $id, array $data): array { return []; }
+    public function updateMenuSoldOut(int $id, bool $isSoldOut, ?int $changedByUserId, bool $requireActive = false): ?array
+    {
+        $menu = $this->findMenuById($id);
+        if ($menu === null) return null;
+        if ($requireActive && !($menu['is_active'] ?? false)) return null;
+        $menu['is_sold_out'] = $isSoldOut;
+        return $menu;
+    }
+    public function listLatestMenuAvailabilityLogs(array $menuIds = []): array { return []; }
     public function deleteMenu(int $id): void {}
     public function listSpiceLevels(bool $onlyActive = false): array
     {
@@ -607,11 +633,10 @@ check('Aktif', $tableRepo->tables[1]['status'], 'Meja tetap Aktif setelah Selesa
 $pay = $cashierSvc->confirmPayment($orderId, 'Tunai', 50000, 1, 'Kasir Satu', User::ROLE_KASIR);
 check(201, $pay['status'], 'Pembayaran Tunai berhasil');
 check(8000, $pay['data']['payment']['change_int'], 'Kembalian otomatis 8000');
-check('Aktif', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi tetap Aktif setelah Lunas & Selesai sampai ditutup manual');
-check('Aktif', $tableRepo->tables[1]['status'], 'Meja tetap Aktif setelah Lunas & Selesai sampai ditutup manual');
-check(200, $tableRepo->closeTableSessionAtomic(1)['status'], 'Penutupan manual sesi pertama berhasil');
-check('Selesai', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi berubah Selesai setelah ditutup manual');
-check('Tersedia', $tableRepo->tables[1]['status'], 'Meja kembali Tersedia setelah ditutup manual');
+check(true, $pay['session_closed'] ?? false, 'Pembayaran Tunai setelah Selesai memicu penutupan sesi otomatis');
+check('Selesai', $orderRepo->sessions[$firstSessionId]['status'], 'Sesi otomatis berubah Selesai setelah Lunas & Selesai');
+check('Tersedia', $tableRepo->tables[1]['status'], 'Meja otomatis kembali Tersedia setelah Lunas & Selesai');
+check(409, $tableRepo->closeTableSessionAtomic(1)['status'], 'Penutupan manual sesi yang sudah tertutup otomatis ditolak 409');
 
 // 5. Pembayaran ganda ditolak.
 check(409, $cashierSvc->confirmPayment($orderId, 'QRIS', null, 2, 'Admin Satu', User::ROLE_ADMIN, true)['status'], 'Pembayaran ganda ditolak 409');
@@ -709,12 +734,11 @@ check('Aktif', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 tetap Ak
 $kitchenSvc->advanceOrderStatus($m04OrderId, 'Diterima', 9, User::ROLE_DAPUR);
 $kitchenSvc->advanceOrderStatus($m04OrderId, 'Diproses', 9, User::ROLE_DAPUR);
 $kitchenSvc->advanceOrderStatus($m04OrderId, 'Siap', 9, User::ROLE_DAPUR);
-$kitchenSvc->advanceOrderStatus($m04OrderId, 'Selesai', 9, User::ROLE_DAPUR);
-check('Aktif', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 tetap Aktif setelah Lunas & Selesai sebelum ditutup manual');
-check('Aktif', $tableRepo->tables[2]['status'], 'Meja M04 tetap Aktif sebelum ditutup manual');
-check(200, $tableRepo->closeTableSessionAtomic(2)['status'], 'Sesi M04 berhasil ditutup manual');
-check('Selesai', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 berubah Selesai setelah ditutup manual');
-check('Tersedia', $tableRepo->tables[2]['status'], 'Meja M04 kembali Tersedia setelah ditutup manual');
+$m04Done = $kitchenSvc->advanceOrderStatus($m04OrderId, 'Selesai', 9, User::ROLE_DAPUR);
+check(true, $m04Done['session_closed'] ?? false, 'Selesai setelah Lunas memicu penutupan otomatis sesi M04');
+check('Selesai', $orderRepo->sessions[$m04SessionId]['status'], 'Sesi M04 otomatis berubah Selesai setelah Lunas & Selesai');
+check('Tersedia', $tableRepo->tables[2]['status'], 'Meja M04 otomatis kembali Tersedia setelah Lunas & Selesai');
+check(409, $tableRepo->closeTableSessionAtomic(2)['status'], 'Penutupan manual sesi M04 yang sudah tertutup otomatis ditolak 409');
 
 // Meja Nonaktif tidak boleh berubah status menjadi Tersedia.
 $nonaktifSession = $orderRepo->createTableSession(2);
@@ -797,7 +821,9 @@ $billsBeforeCancel = $cashierSvc->listBills('Belum');
 $unpaidBeforeCancel = $reportSvc->getDashboard()['data']['kpi']['unpaid_orders'];
 
 check(422, $kitchenSvc->cancelOrder($cancelOrderId, 'ab', 9, User::ROLE_DAPUR)['status'], 'Pembatalan dengan alasan terlalu pendek ditolak 422');
-check(200, $kitchenSvc->cancelOrder($cancelOrderId, 'Bahan mi habis sementara', 9, User::ROLE_DAPUR)['status'], 'Pembatalan pesanan Menunggu berhasil 200');
+$cancelFirstRes = $kitchenSvc->cancelOrder($cancelOrderId, 'Bahan mi habis sementara', 9, User::ROLE_DAPUR);
+check(200, $cancelFirstRes['status'], 'Pembatalan pesanan Menunggu berhasil 200');
+check(true, $cancelFirstRes['session_closed'] ?? false, 'Pembatalan satu-satunya pesanan otomatis menutup sesi');
 check('Dibatalkan', $orderRepo->orders[$cancelOrderId]['status'], 'Status order berubah menjadi Dibatalkan');
 check('Bahan mi habis sementara', $orderRepo->orders[$cancelOrderId]['cancelled_reason'], 'Alasan pembatalan tersimpan');
 check(409, $kitchenSvc->cancelOrder($cancelOrderId, 'Ulangi batal', 9, User::ROLE_DAPUR)['status'], 'Pembatalan ulang ditolak 409');
@@ -811,8 +837,8 @@ check(409, $cashierSvc->confirmPayment($cancelOrderId, 'Tunai', 20000, 1, 'Kasir
 
 $historyIds = array_map(static fn (array $o): int => (int) ($o['id'] ?? 0), $kitchenSvc->getHistory(50)['data']);
 check(true, in_array($cancelOrderId, $historyIds, true), 'Pesanan Dibatalkan muncul di Riwayat dapur');
-check('Aktif', $orderRepo->sessions[$cancelSessionId]['status'], 'Sesi tetap Aktif walau pesanan dibatalkan (tutup sesi hanya manual)');
-check('Aktif', $tableRepo->tables[2]['status'], 'Meja tetap Aktif agar pelanggan bisa memesan ulang');
+check('Selesai', $orderRepo->sessions[$cancelSessionId]['status'], 'Sesi otomatis berubah Selesai saat seluruh pesanan dibatalkan');
+check('Tersedia', $tableRepo->tables[2]['status'], 'Meja otomatis kembali Tersedia saat seluruh pesanan dibatalkan');
 
 // Pesanan yang sudah Diterima tidak boleh dibatalkan oleh Dapur.
 $acceptedOrderRes = $orderSvc->createOrder('tok-m04-valid', [
@@ -863,8 +889,10 @@ $extraOrderId = (int) $extraOrder['data']['id'];
 check($closedSessionId, (int) $orderRepo->orders[$extraOrderId]['session_id'], 'Pesanan tambahan terhubung ke ID sesi yang sama');
 
 // Lunasi pesanan tambahan, tutup sesi secara manual, lalu pelanggan baru pesan -> buat SESI BARU.
-check(201, $cashierSvc->confirmPayment($extraOrderId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR)['status'], 'Pesanan tambahan dilunasi');
-check('Aktif', $orderRepo->sessions[$closedSessionId]['status'], 'Sesi tetap Aktif sampai ditutup manual lagi');
+$payExtra = $cashierSvc->confirmPayment($extraOrderId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR);
+check(201, $payExtra['status'], 'Pesanan tambahan dilunasi');
+check(false, $payExtra['session_closed'] ?? true, 'Sesi belum tertutup otomatis karena pesanan tambahan masih Menunggu di dapur');
+check('Aktif', $orderRepo->sessions[$closedSessionId]['status'], 'Sesi tetap Aktif sampai pesanan tambahan Selesai atau ditutup manual');
 check(200, $tableRepo->closeTableSessionAtomic(1)['status'], 'Sesi lama ditutup kembali setelah pelanggan lama selesai');
 check('Selesai', $orderRepo->sessions[$closedSessionId]['status'], 'Sesi lama kembali berstatus Selesai');
 check([], $orderSvc->getTableOrderStatus('tok-m03-valid')['data'], 'Scan QR setelah sesi ditutup tidak menampilkan pesanan pelanggan lama');
@@ -992,6 +1020,141 @@ $monPaid = $findMonOrder($cashierSvc->listOrders('diantar', 200)['data']['orders
 check('Lunas', $monPaid['payment_status'] ?? null, 'Status pembayaran Andi berubah menjadi Lunas di pemantauan Kasir');
 check($monOrderNo, $monPaid['order_no'] ?? null, 'ID/nomor pesanan Andi tetap sama setelah pembayaran');
 
+// 16. Uji lengkap 10 skenario wajib penutupan otomatis sesi meja (sandbox repo bersih).
+$acCatalog = new TestCatalogRepo();
+$acTables = new TestTableRepo();
+$acOrders = new TestOrderRepo();
+$acPayments = new TestPaymentRepo();
+$acNotifs = new TestNotificationRepo();
+$acTables->orderRepo = $acOrders;
+$acPayments->orderRepo = $acOrders;
+$acPayments->tableRepo = $acTables;
+$acOrderSvc = new OrderService($acCatalog, $acTables, $acOrders, $acNotifs);
+$acKitchenSvc = new KitchenService($acOrders, $acTables, $acNotifs);
+$acCashierSvc = new CashierService($acOrders, $acPayments, $acTables, new TestSettingsRepo(), new TestUserRepo(), $acNotifs);
+
+$acItem = [['menu_id' => 1, 'qty' => 1, 'spice_level_id' => 1, 'addon_ids' => [], 'note' => '']];
+
+// Skenario 1 & 2: Pesan -> Kasir bayar -> Dapur selesai berurutan (tertutup otomatis saat Selesai).
+$s1 = $acOrderSvc->createOrder('tok-m03-valid', $acItem, 'Tamu 1');
+$s1Id = (int) $s1['data']['id'];
+$s1Sess = (int) $s1['data']['session_id'];
+$s1Pay = $acCashierSvc->confirmPayment($s1Id, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR);
+check(false, $s1Pay['session_closed'] ?? true, 'AC-1: Bayar sebelum Selesai belum menutup sesi');
+check('Aktif', $acOrders->sessions[$s1Sess]['status'], 'AC-1: Sesi tetap Aktif saat status masih Menunggu');
+$acKitchenSvc->advanceOrderStatus($s1Id, 'Diterima', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s1Id, 'Diproses', 9, User::ROLE_DAPUR);
+$s1Siap = $acKitchenSvc->advanceOrderStatus($s1Id, 'Siap', 9, User::ROLE_DAPUR);
+check(false, $s1Siap['session_closed'] ?? true, 'AC-2: Status Siap walau Lunas belum menutup sesi');
+$s1Done = $acKitchenSvc->advanceOrderStatus($s1Id, 'Selesai', 9, User::ROLE_DAPUR);
+check(true, $s1Done['session_closed'] ?? false, 'AC-2: Selesai saat sudah Lunas otomatis menutup sesi');
+check('Selesai', $acOrders->sessions[$s1Sess]['status'], 'AC-2: Status sesi berubah Selesai');
+check('Tersedia', $acTables->tables[1]['status'], 'AC-2: Status meja kembali Tersedia');
+
+// Skenario 3: Dapur Selesai lebih dulu -> Kasir bayar (tertutup otomatis saat bayar).
+$s3 = $acOrderSvc->createOrder('tok-m03-valid', $acItem, 'Tamu 3');
+$s3Id = (int) $s3['data']['id'];
+$s3Sess = (int) $s3['data']['session_id'];
+check(true, $s3Sess !== $s1Sess, 'AC-3: Sesi baru berbeda dari sesi sebelumnya');
+$acKitchenSvc->advanceOrderStatus($s3Id, 'Diterima', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s3Id, 'Diproses', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s3Id, 'Siap', 9, User::ROLE_DAPUR);
+$s3Done = $acKitchenSvc->advanceOrderStatus($s3Id, 'Selesai', 9, User::ROLE_DAPUR);
+check(false, $s3Done['session_closed'] ?? true, 'AC-3: Selesai sebelum Lunas belum menutup sesi');
+$s3Pay = $acCashierSvc->confirmPayment($s3Id, 'QRIS', null, 1, 'Kasir Satu', User::ROLE_KASIR, true);
+check(true, $s3Pay['session_closed'] ?? false, 'AC-3: Konfirmasi bayar setelah Selesai otomatis menutup sesi');
+check('Selesai', $acOrders->sessions[$s3Sess]['status'], 'AC-3: Status sesi berubah Selesai');
+check('Tersedia', $acTables->tables[1]['status'], 'AC-3: Status meja kembali Tersedia');
+
+// Skenario 4 & 6: Dua pesanan dalam satu sesi, waktu selesai berbeda.
+$s4a = $acOrderSvc->createOrder('tok-m04-valid', $acItem, 'Tamu 4A');
+$s4b = $acOrderSvc->createOrder('tok-m04-valid', $acItem, 'Tamu 4B');
+$s4aId = (int) $s4a['data']['id'];
+$s4bId = (int) $s4b['data']['id'];
+$s4Sess = (int) $s4a['data']['session_id'];
+check($s4Sess, (int) $s4b['data']['session_id'], 'AC-4: Kedua pesanan berada pada sesi yang sama');
+$acKitchenSvc->advanceOrderStatus($s4aId, 'Diterima', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s4aId, 'Diproses', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s4aId, 'Siap', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s4aId, 'Selesai', 9, User::ROLE_DAPUR);
+$s4aPay = $acCashierSvc->confirmPayment($s4aId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR);
+check(false, $s4aPay['session_closed'] ?? true, 'AC-6: Pesanan A selesai & lunas tidak menutup sesi saat B masih Menunggu');
+check('Aktif', $acOrders->sessions[$s4Sess]['status'], 'AC-6: Sesi tetap Aktif');
+$acKitchenSvc->advanceOrderStatus($s4bId, 'Diterima', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s4bId, 'Diproses', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s4bId, 'Siap', 9, User::ROLE_DAPUR);
+$s4bDone = $acKitchenSvc->advanceOrderStatus($s4bId, 'Selesai', 9, User::ROLE_DAPUR);
+check(false, $s4bDone['session_closed'] ?? true, 'AC-4: B Selesai belum lunas tidak menutup sesi');
+$s4bPay = $acCashierSvc->confirmPayment($s4bId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR);
+check(true, $s4bPay['session_closed'] ?? false, 'AC-4: Sesi otomatis tertutup tepat saat pesanan terakhir Lunas & Selesai');
+check('Selesai', $acOrders->sessions[$s4Sess]['status'], 'AC-4: Status sesi berubah Selesai');
+check('Tersedia', $acTables->tables[2]['status'], 'AC-4: Meja kembali Tersedia');
+
+// Skenario 5: Seluruh pesanan dalam satu sesi dibatalkan (2 pesanan -> tutup di pembatalan terakhir).
+$s5a = $acOrderSvc->createOrder('tok-m04-valid', $acItem, 'Tamu 5A');
+$s5b = $acOrderSvc->createOrder('tok-m04-valid', $acItem, 'Tamu 5B');
+$s5aId = (int) $s5a['data']['id'];
+$s5bId = (int) $s5b['data']['id'];
+$s5Sess = (int) $s5a['data']['session_id'];
+$c5a = $acKitchenSvc->cancelOrder($s5aId, 'Salah pilih menu', 9, User::ROLE_DAPUR);
+check(false, $c5a['session_closed'] ?? true, 'AC-5: Batal pertama belum menutup sesi selama pesanan lain aktif');
+check('Aktif', $acOrders->sessions[$s5Sess]['status'], 'AC-5: Sesi tetap Aktif');
+$c5b = $acKitchenSvc->cancelOrder($s5bId, 'Pelanggan batal makan', 9, User::ROLE_DAPUR);
+check(true, $c5b['session_closed'] ?? false, 'AC-5: Pembatalan terakhir otomatis menutup sesi');
+check('Selesai', $acOrders->sessions[$s5Sess]['status'], 'AC-5: Status sesi berubah Selesai');
+check('Tersedia', $acTables->tables[2]['status'], 'AC-5: Meja kembali Tersedia');
+
+// Skenario 7 & 8: Validasi session_id lama (409 SESSION_CLOSED), isolasi notifikasi & riwayat tetap utuh.
+$staleCreate = $acOrderSvc->createOrder('tok-m03-valid', $acItem, 'Tamu Lama', $s3Sess);
+check(409, $staleCreate['status'], 'AC-7: Submit order dengan session_id lama/tertutup ditolak 409');
+check('SESSION_CLOSED', $staleCreate['code'] ?? null, 'AC-7: Kode error SESSION_CLOSED dikembalikan server');
+$closedStatus = $acOrderSvc->getTableOrderStatus('tok-m03-valid');
+$closedNotifs = $acOrderSvc->getTableNotifications('tok-m03-valid');
+check([], $closedStatus['data'], 'AC-7: Status meja tanpa sesi aktif kosong');
+check(null, $closedStatus['active_session_id'], 'AC-7: active_session_id null setelah sesi tertutup');
+check([], $closedNotifs['data'], 'AC-7: Notifikasi meja tanpa sesi aktif kosong');
+check(null, $closedNotifs['active_session_id'], 'AC-7: active_session_id notifikasi null');
+
+$newGuest = $acOrderSvc->createOrder('tok-m03-valid', $acItem, 'Pelanggan Baru');
+$newGuestOrderId = (int) $newGuest['data']['id'];
+$newGuestSess = (int) $newGuest['data']['session_id'];
+check(true, $newGuestSess !== $s3Sess, 'AC-8: Pelanggan baru mendapat session_id baru');
+$newGuestOrders = $acOrderSvc->getTableOrderStatus('tok-m03-valid')['data'];
+check(1, count($newGuestOrders), 'AC-8: Pelanggan baru hanya melihat pesanan sesinya sendiri');
+check($newGuestOrderId, (int) $newGuestOrders[0]['id'], 'AC-8: Pesanan yang tampil milik sesi baru');
+$newGuestNotifs = $acOrderSvc->getTableNotifications('tok-m03-valid')['data'];
+$leakedOldNotifs = array_filter($newGuestNotifs, static fn (array $n): bool => (int) ($n['order_id'] ?? 0) !== $newGuestOrderId);
+check(0, count($leakedOldNotifs), 'AC-8: Tidak ada notifikasi sesi lama bocor ke sesi baru');
+check(true, count($acCashierSvc->listTransactions(20)['data']) >= 4, 'AC-8: Riwayat transaksi Kasir sesi lama tetap utuh');
+
+// Skenario 9: Idempotensi closeSessionIfComplete().
+$closedAtBefore = $acOrders->sessions[$s3Sess]['closed_at'];
+check(false, $acTables->closeSessionIfComplete($s3Sess, '2099-01-01T00:00:00Z'), 'AC-9: Panggilan kedua closeSessionIfComplete bersifat idempoten (false)');
+check($closedAtBefore, $acOrders->sessions[$s3Sess]['closed_at'], 'AC-9: Timestamp closed_at sesi tidak berubah');
+
+// Skenario 10: Simulasi logis dua aksi pelengkap hampir bersamaan pada dua pesanan di sesi sama.
+// Pesanan A: sudah Lunas (menunggu Selesai). Pesanan B: sudah Selesai (menunggu Lunas).
+// Aksi pertama (A -> Selesai) belum boleh menutup; aksi kedua (B -> Lunas) harus menutup tepat sekali.
+$s10a = $acOrderSvc->createOrder('tok-m04-valid', $acItem, 'Konkuren A');
+$s10b = $acOrderSvc->createOrder('tok-m04-valid', $acItem, 'Konkuren B');
+$s10aId = (int) $s10a['data']['id'];
+$s10bId = (int) $s10b['data']['id'];
+$s10Sess = (int) $s10a['data']['session_id'];
+$acCashierSvc->confirmPayment($s10aId, 'Tunai', 20000, 1, 'Kasir Satu', User::ROLE_KASIR);
+$acKitchenSvc->advanceOrderStatus($s10bId, 'Diterima', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s10bId, 'Diproses', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s10bId, 'Siap', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s10bId, 'Selesai', 9, User::ROLE_DAPUR);
+check('Aktif', $acOrders->sessions[$s10Sess]['status'], 'AC-10: Belum tertutup saat A belum Selesai dan B belum Lunas');
+$acKitchenSvc->advanceOrderStatus($s10aId, 'Diterima', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s10aId, 'Diproses', 9, User::ROLE_DAPUR);
+$acKitchenSvc->advanceOrderStatus($s10aId, 'Siap', 9, User::ROLE_DAPUR);
+$r10a = $acKitchenSvc->advanceOrderStatus($s10aId, 'Selesai', 9, User::ROLE_DAPUR);
+check(false, $r10a['session_closed'] ?? true, 'AC-10: A Selesai belum menutup karena B belum Lunas');
+$r10b = $acCashierSvc->confirmPayment($s10bId, 'QRIS', null, 1, 'Kasir Satu', User::ROLE_KASIR, true);
+check(true, $r10b['session_closed'] ?? false, 'AC-10: B Lunas menutup sesi tepat sekali');
+check(false, $acTables->closeSessionIfComplete($s10Sess), 'AC-10: Evaluasi susulan tidak menutup ulang sesi');
+
 echo "Seluruh pengujian unit/logika in-memory selesai dan lulus.\n";
 echo "CATATAN: Uji in-memory BUKAN uji multi-proses MySQL 8.0+ PDO / end-to-end database nyata.\n";
-echo "         Konkurensi nyata unique index event_key wajib diuji terhadap MySQL 8.0+ live.\n";
+echo "         Konkurensi nyata SELECT ... FOR UPDATE dan unique index event_key wajib diuji terhadap MySQL 8.0+ live.\n";

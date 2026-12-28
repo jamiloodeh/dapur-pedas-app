@@ -379,6 +379,17 @@ final class CashierService
             'event_key' => 'order:' . $orderId . ':paid:' . $paymentId . ':role:Admin',
         ]);
 
+        $sessionId = (int) ($lockedOrder['session_id'] ?? 0);
+        $sessionClosed = false;
+        if ($sessionId > 0) {
+            $sessionClosed = $this->tables->closeSessionIfComplete($sessionId, $confirmedAt);
+        }
+
+        // Segarkan peta meja setelah kemungkinan penutupan otomatis sesi agar status meja pada struk akurat.
+        if ($sessionClosed) {
+            $tableMap = $this->buildTableMap();
+        }
+
         $userCache = [
             $actorUserId => [
                 'name' => $actorName,
@@ -389,6 +400,7 @@ final class CashierService
         return [
             'ok' => true,
             'status' => 201,
+            'session_closed' => $sessionClosed,
             'data' => $this->buildReceiptPayload($lockedOrder, $payment, $tableMap, $userCache),
         ];
     }

@@ -207,8 +207,34 @@ final class MySqlTableRepository implements TableRepositoryInterface, TableSessi
             ? Database::toUtcSql($closedAtIsoUtc)
             : Database::nowUtcSql();
 
-        return $this->db->transaction(function (PDO $pdo) use ($sessionId, $closedAtSql): bool {
-            // Urutan lock konsisten: table_sessions -> dining_tables -> orders.
+        // Baca table_id sebelum transaksi agar urutan lock selalu dining_tables -> table_sessions -> orders.
+        $metaStmt = $this->db->pdo()->prepare(
+            'SELECT table_id FROM table_sessions WHERE id = :session_id LIMIT 1'
+        );
+        $metaStmt->bindValue(':session_id', $sessionId, PDO::PARAM_INT);
+        $metaStmt->execute();
+        $metaRow = $metaStmt->fetch();
+        if (!is_array($metaRow)) {
+            return false;
+        }
+        $initialTableId = (int) ($metaRow['table_id'] ?? 0);
+        if ($initialTableId <= 0) {
+            return false;
+        }
+
+        return $this->db->transaction(function (PDO $pdo) use ($sessionId, $initialTableId, $closedAtSql): bool {
+            // Urutan lock konsisten: dining_tables -> table_sessions -> orders.
+            $tableStmt = $pdo->prepare(
+                'SELECT id, status FROM dining_tables WHERE id = :table_id FOR UPDATE'
+            );
+            $tableStmt->bindValue(':table_id', $initialTableId, PDO::PARAM_INT);
+            $tableStmt->execute();
+            $tableRow = $tableStmt->fetch();
+
+            if (!is_array($tableRow)) {
+                return false;
+            }
+
             $sessionStmt = $pdo->prepare(
                 'SELECT id, table_id, status FROM table_sessions WHERE id = :session_id FOR UPDATE'
             );
@@ -221,18 +247,7 @@ final class MySqlTableRepository implements TableRepositoryInterface, TableSessi
             }
 
             $tableId = (int) ($sessionRow['table_id'] ?? 0);
-            if ($tableId <= 0) {
-                return false;
-            }
-
-            $tableStmt = $pdo->prepare(
-                'SELECT id, status FROM dining_tables WHERE id = :table_id FOR UPDATE'
-            );
-            $tableStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
-            $tableStmt->execute();
-            $tableRow = $tableStmt->fetch();
-
-            if (!is_array($tableRow)) {
+            if ($tableId !== $initialTableId) {
                 return false;
             }
 
@@ -390,15 +405,7 @@ final class MySqlTableRepository implements TableRepositoryInterface, TableSessi
         $now = Database::nowUtcSql();
 
         return $this->db->transaction(function (PDO $pdo) use ($tableId, $now): array {
-            // Urutan lock konsisten: table_sessions -> dining_tables -> orders.
-            $sessionsStmt = $pdo->prepare(
-                'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
-                . 'WHERE table_id = :table_id ORDER BY id DESC FOR UPDATE'
-            );
-            $sessionsStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
-            $sessionsStmt->execute();
-            $sessionRows = $sessionsStmt->fetchAll();
-
+            // Urutan lock konsisten: dining_tables -> table_sessions -> orders.
             $tableStmt = $pdo->prepare(
                 'SELECT ' . self::SELECT_FIELDS . ' FROM ' . self::TABLE . ' WHERE id = :id LIMIT 1 FOR UPDATE'
             );
@@ -409,6 +416,14 @@ final class MySqlTableRepository implements TableRepositoryInterface, TableSessi
             if (!is_array($tableRow)) {
                 return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
             }
+
+            $sessionsStmt = $pdo->prepare(
+                'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
+                . 'WHERE table_id = :table_id ORDER BY id DESC FOR UPDATE'
+            );
+            $sessionsStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $sessionsStmt->execute();
+            $sessionRows = $sessionsStmt->fetchAll();
 
             $activeSessionId = null;
             foreach ($sessionRows as $sessionRow) {
@@ -475,15 +490,7 @@ final class MySqlTableRepository implements TableRepositoryInterface, TableSessi
         $now = Database::nowUtcSql();
 
         return $this->db->transaction(function (PDO $pdo) use ($tableId, $sessionId, $now): array {
-            // Urutan lock konsisten: table_sessions -> dining_tables -> orders.
-            $sessionsStmt = $pdo->prepare(
-                'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
-                . 'WHERE table_id = :table_id ORDER BY id DESC FOR UPDATE'
-            );
-            $sessionsStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
-            $sessionsStmt->execute();
-            $sessionRows = $sessionsStmt->fetchAll();
-
+            // Urutan lock konsisten: dining_tables -> table_sessions -> orders.
             $tableStmt = $pdo->prepare(
                 'SELECT ' . self::SELECT_FIELDS . ' FROM ' . self::TABLE . ' WHERE id = :id LIMIT 1 FOR UPDATE'
             );
@@ -494,6 +501,14 @@ final class MySqlTableRepository implements TableRepositoryInterface, TableSessi
             if (!is_array($tableRow)) {
                 return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
             }
+
+            $sessionsStmt = $pdo->prepare(
+                'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
+                . 'WHERE table_id = :table_id ORDER BY id DESC FOR UPDATE'
+            );
+            $sessionsStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $sessionsStmt->execute();
+            $sessionRows = $sessionsStmt->fetchAll();
 
             if (!(bool) ($tableRow['is_active'] ?? false) || (string) ($tableRow['status'] ?? '') === 'Nonaktif') {
                 return [

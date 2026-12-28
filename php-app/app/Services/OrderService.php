@@ -41,6 +41,9 @@ final class OrderService
             return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan atau sedang nonaktif.'];
         }
 
+        $tableId = (int) ($table['id'] ?? 0);
+        $activeSession = $tableId > 0 ? $this->orders->findActiveSessionByTableId($tableId) : null;
+
         return [
             'ok' => true,
             'status' => 200,
@@ -48,6 +51,7 @@ final class OrderService
                 'table_code' => $table['table_code'],
                 'label' => $table['label'],
                 'status' => $table['status'],
+                'active_session_id' => $activeSession !== null ? (int) ($activeSession['id'] ?? 0) : null,
             ],
         ];
     }
@@ -98,11 +102,25 @@ final class OrderService
      * @param array<int, mixed> $rawItems
      * @return array{ok: bool, status: int, data?: array<string, mixed>, error?: string}
      */
-    public function createOrder(string $qrToken, array $rawItems, mixed $rawCustomerName = null): array
+    public function createOrder(string $qrToken, array $rawItems, mixed $rawCustomerName = null, mixed $rawExpectedSessionId = null): array
     {
         $cleanToken = trim($qrToken);
         if ($cleanToken === '' || mb_strlen($cleanToken, 'UTF-8') > 64) {
             return ['ok' => false, 'status' => 400, 'error' => 'Kode QR meja tidak valid.'];
+        }
+
+        $expectedSessionId = null;
+        if ($rawExpectedSessionId !== null && $rawExpectedSessionId !== '') {
+            if (is_int($rawExpectedSessionId)) {
+                $expectedSessionId = $rawExpectedSessionId;
+            } elseif (is_string($rawExpectedSessionId) && preg_match('/^\d+$/', trim($rawExpectedSessionId)) === 1) {
+                $expectedSessionId = (int) trim($rawExpectedSessionId);
+            } else {
+                return ['ok' => false, 'status' => 422, 'error' => 'Identitas sesi meja tidak valid.'];
+            }
+            if ($expectedSessionId <= 0) {
+                return ['ok' => false, 'status' => 422, 'error' => 'Identitas sesi meja tidak valid.'];
+            }
         }
 
         if (!is_string($rawCustomerName)) {
@@ -177,7 +195,7 @@ final class OrderService
         // Seluruh pengecekan ketersediaan menu (FOR UPDATE), perhitungan harga, pembuatan sesi,
         // pesanan, item, add-on, status meja, log, dan notifikasi dijalankan dalam satu transaksi
         // database agar bebas race condition dan atomik (commit semua atau rollback/tanpa tulis).
-        $txResult = $this->orders->transaction(function () use ($table, $tableId, $customerName, $parsedItems, $requestedMenuIds): array {
+        $txResult = $this->orders->transaction(function () use ($table, $tableId, $customerName, $parsedItems, $requestedMenuIds, $expectedSessionId): array {
             $categoriesById = [];
             foreach ($this->catalog->listCategories(true) as $cat) {
                 $categoriesById[(int) $cat['id']] = $cat;
@@ -305,6 +323,23 @@ final class OrderService
             }
 
             $session = $this->orders->findActiveSessionByTableId($tableId);
+            $lockedTable = $this->tables->findById($tableId);
+            if ($lockedTable === null || !(bool) ($lockedTable['is_active'] ?? false) || (string) ($lockedTable['status'] ?? '') === 'Nonaktif') {
+                return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan atau sedang nonaktif.'];
+            }
+
+            if ($expectedSessionId !== null) {
+                $activeId = $session !== null ? (int) ($session['id'] ?? 0) : 0;
+                if ($activeId <= 0 || $activeId !== $expectedSessionId) {
+                    return [
+                        'ok' => false,
+                        'status' => 409,
+                        'code' => 'SESSION_CLOSED',
+                        'error' => 'Sesi meja sebelumnya sudah berakhir. Halaman akan diperbarui agar Anda dapat memulai pesanan baru.',
+                    ];
+                }
+            }
+
             if ($session === null) {
                 $session = $this->orders->createTableSession($tableId);
             }
@@ -403,7 +438,7 @@ final class OrderService
         return $txResult;
     }
 
-    /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>, error?: string} */
+    /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>, active_session_id?: int|null, session_status?: string|null, error?: string} */
     public function getTableOrderStatus(string $qrToken): array
     {
         $cleanToken = trim($qrToken);
@@ -419,10 +454,17 @@ final class OrderService
         $tableId = (int) $table['id'];
         $session = $this->orders->findActiveSessionByTableId($tableId);
         if ($session === null) {
-            return ['ok' => true, 'status' => 200, 'data' => []];
+            return [
+                'ok' => true,
+                'status' => 200,
+                'active_session_id' => null,
+                'session_status' => null,
+                'data' => [],
+            ];
         }
 
-        $orders = $this->orders->listOrdersByTableSession($tableId, (int) $session['id']);
+        $sessionId = (int) $session['id'];
+        $orders = $this->orders->listOrdersByTableSession($tableId, $sessionId);
         $hydrated = [];
         foreach ($orders as $order) {
             $orderId = (int) $order['id'];
@@ -437,10 +479,16 @@ final class OrderService
             $hydrated[] = $order;
         }
 
-        return ['ok' => true, 'status' => 200, 'data' => $hydrated];
+        return [
+            'ok' => true,
+            'status' => 200,
+            'active_session_id' => $sessionId,
+            'session_status' => (string) ($session['status'] ?? 'Aktif'),
+            'data' => $hydrated,
+        ];
     }
 
-    /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>, error?: string} */
+    /** @return array{ok: bool, status: int, data?: array<int, array<string, mixed>>, active_session_id?: int|null, session_status?: string|null, error?: string} */
     public function getTableNotifications(string $qrToken): array
     {
         $cleanToken = trim($qrToken);
@@ -453,11 +501,51 @@ final class OrderService
             return ['ok' => false, 'status' => 404, 'error' => 'Meja tidak ditemukan.'];
         }
 
+        $tableId = (int) $table['id'];
+        $session = $this->orders->findActiveSessionByTableId($tableId);
+        if ($session === null) {
+            return [
+                'ok' => true,
+                'status' => 200,
+                'active_session_id' => null,
+                'session_status' => null,
+                'data' => [],
+            ];
+        }
+
+        $sessionId = (int) $session['id'];
+        $sessionOrderIds = [];
+        foreach ($this->orders->listOrdersByTableSession($tableId, $sessionId) as $order) {
+            $oid = (int) ($order['id'] ?? 0);
+            if ($oid > 0) {
+                $sessionOrderIds[$oid] = true;
+            }
+        }
+
+        if ($sessionOrderIds === []) {
+            return [
+                'ok' => true,
+                'status' => 200,
+                'active_session_id' => $sessionId,
+                'session_status' => (string) ($session['status'] ?? 'Aktif'),
+                'data' => [],
+            ];
+        }
+
         $rows = array_values(array_filter(
-            $this->notifications->listByTableId((int) $table['id']),
+            $this->notifications->listByTableId($tableId),
             static fn (array $n): bool => $n['target_role'] === null
+                && isset($n['order_id'])
+                && $n['order_id'] !== null
+                && isset($sessionOrderIds[(int) $n['order_id']])
         ));
 
-        return ['ok' => true, 'status' => 200, 'data' => $rows];
+        return [
+            'ok' => true,
+            'status' => 200,
+            'active_session_id' => $sessionId,
+            'session_status' => (string) ($session['status'] ?? 'Aktif'),
+            'data' => $rows,
+        ];
     }
 }

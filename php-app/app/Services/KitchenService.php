@@ -187,8 +187,7 @@ final class KitchenService
             ];
         }
 
-        // Sesi meja tidak ditutup otomatis saat pesanan Selesai.
-        // Penutupan sesi dilakukan manual oleh Admin ketika pelanggan benar-benar meninggalkan meja.
+        // Penutupan otomatis sesi diperiksa setelah log & notifikasi status Selesai tersimpan.
 
         $tableMap = $this->buildTableMap();
         $tableId = (int) ($updated['table_id'] ?? 0);
@@ -253,9 +252,18 @@ final class KitchenService
             ]);
         }
 
+        $sessionClosed = false;
+        if ($cleanTarget === 'Selesai') {
+            $sessionId = (int) ($updated['session_id'] ?? 0);
+            if ($sessionId > 0) {
+                $sessionClosed = $this->tables->closeSessionIfComplete($sessionId);
+            }
+        }
+
         return [
             'ok' => true,
             'status' => 200,
+            'session_closed' => $sessionClosed,
             'data' => $this->hydrateOrder($updated, $tableMap, true),
         ];
     }
@@ -313,7 +321,8 @@ final class KitchenService
                 return null;
             }
 
-            // Sesi meja tidak ditutup otomatis saat pesanan dibatalkan agar pelanggan tetap dapat memesan ulang.
+            // Pemeriksaan penutupan otomatis sesi dijalankan setelah transaksi pembatalan commit
+            // agar urutan lock dining_tables -> table_sessions -> orders tetap bebas deadlock.
 
             $tableId = (int) ($updated['table_id'] ?? 0);
             $tableCode = (string) ($tableMap[$tableId]['table_code'] ?? '-');
@@ -366,9 +375,16 @@ final class KitchenService
             ];
         }
 
+        $sessionClosed = false;
+        $sessionId = (int) ($cancelled['session_id'] ?? 0);
+        if ($sessionId > 0) {
+            $sessionClosed = $this->tables->closeSessionIfComplete($sessionId);
+        }
+
         return [
             'ok' => true,
             'status' => 200,
+            'session_closed' => $sessionClosed,
             'data' => $this->hydrateOrder($cancelled, $tableMap, true),
         ];
     }

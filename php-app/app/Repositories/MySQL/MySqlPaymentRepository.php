@@ -176,8 +176,8 @@ final class MySqlPaymentRepository implements PaymentRepositoryInterface
                 throw new RuntimeException('Gagal mengunci status pembayaran pesanan.');
             }
 
-            // Sesi meja tidak ditutup otomatis saat pembayaran dikonfirmasi.
-            // Penutupan sesi dilakukan manual oleh Admin/Kasir ketika pelanggan benar-benar meninggalkan meja.
+            // Pemeriksaan penutupan otomatis sesi dijalankan di CashierService::confirmPayment()
+            // setelah transaksi pembayaran commit agar urutan lock dining_tables -> table_sessions -> orders tetap konsisten.
             unset($actualSessionId);
 
             $readStmt = $pdo->prepare(

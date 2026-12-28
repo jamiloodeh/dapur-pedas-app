@@ -34,8 +34,9 @@ final class CustomerController
         $qrToken = isset($payload['qr_token']) && is_string($payload['qr_token']) ? $payload['qr_token'] : '';
         $items = isset($payload['items']) && is_array($payload['items']) ? $payload['items'] : [];
         $customerName = array_key_exists('customer_name', $payload) ? $payload['customer_name'] : null;
+        $sessionId = array_key_exists('session_id', $payload) ? $payload['session_id'] : null;
 
-        $this->guard(fn (): array => $this->orders->createOrder($qrToken, $items, $customerName));
+        $this->guard(fn (): array => $this->orders->createOrder($qrToken, $items, $customerName, $sessionId));
     }
 
     public function getOrderStatus(): never

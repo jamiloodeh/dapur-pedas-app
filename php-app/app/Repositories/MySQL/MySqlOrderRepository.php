@@ -33,6 +33,15 @@ final class MySqlOrderRepository implements OrderRepositoryInterface
         }
 
         $pdo = $this->db->pdo();
+        // Urutan lock konsisten: dining_tables -> table_sessions -> orders.
+        // Mengunci baris meja terlebih dahulu mencegah dua pesanan pertama yang bersamaan
+        // membuat lebih dari satu sesi Aktif pada meja yang sama.
+        if ($pdo->inTransaction()) {
+            $lockTableStmt = $pdo->prepare('SELECT id FROM dining_tables WHERE id = :table_id FOR UPDATE');
+            $lockTableStmt->bindValue(':table_id', $tableId, PDO::PARAM_INT);
+            $lockTableStmt->execute();
+        }
+
         $sql = 'SELECT id, table_id, status, opened_at, closed_at FROM table_sessions '
             . 'WHERE table_id = :table_id AND status = :status ORDER BY id DESC LIMIT 1';
         if ($pdo->inTransaction()) {
